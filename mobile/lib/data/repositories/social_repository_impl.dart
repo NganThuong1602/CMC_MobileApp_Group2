@@ -420,6 +420,19 @@ class SocialRepositoryImpl implements SocialRepository {
   }
 
   @override
+  Future<Result<void>> markShopReviewsSeen(String shopId) async {
+    try {
+      await remote.markShopReviewsSeen(shopId);
+    } catch (_) {}
+    for (int i = 0; i < db.reviews.length; i++) {
+      if (db.reviews[i].shopId == shopId && !db.reviews[i].isSeenByManager) {
+        db.reviews[i] = db.reviews[i].copyWith(isSeenByManager: true);
+      }
+    }
+    return Result.success(null);
+  }
+
+  @override
   Future<Result<ChatRoomEntity>> getOrCreateShopChatRoom({
     required String shopId,
     required String customerId,

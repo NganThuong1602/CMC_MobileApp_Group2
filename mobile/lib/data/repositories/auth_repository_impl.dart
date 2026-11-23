@@ -5,6 +5,7 @@ import '../../core/constants/app_constants.dart';
 import '../../core/enums/app_enums.dart';
 import '../../core/error/failures.dart';
 import '../../core/network/socket_service.dart';
+import '../../core/services/analytics_service.dart';
 import '../../core/services/fcm_service.dart';
 import '../../core/services/session_storage_service.dart';
 import '../../core/utils/formatters.dart';
@@ -20,13 +21,16 @@ class AuthRepositoryImpl implements AuthRepository {
   final RemoteApiDataSource remote;
   final SocketService socketService;
   final FcmService? fcmService;
+  final AnalyticsService? analyticsService;
   final SessionStorageService sessionStorage;
+  bool _isRemoteSession = false;
 
   AuthRepositoryImpl({
     required this.db,
     required this.remote,
     required this.socketService,
     this.fcmService,
+    this.analyticsService,
     this.sessionStorage = const SessionStorageService(),
   }) {
     _restorePersistedSessionSync();
@@ -43,8 +47,16 @@ class AuthRepositoryImpl implements AuthRepository {
             Map<String, dynamic>.from(decoded),
           );
           if (restoredUser.id.isNotEmpty) {
-            if (savedToken != null && savedToken.isNotEmpty) {
-              remote.apiClient.setAccessToken(savedToken);
+            final hasRealToken =
+                savedToken != null && savedToken.trim().isNotEmpty;
+            _isRemoteSession = hasRealToken;
+            if (hasRealToken) {
+              remote.apiClient.setAccessToken(savedToken.trim());
+              unawaited(
+                analyticsService?.restoreRemoteUserContext(restoredUser) ??
+                    Future.value(),
+              );
+              unawaited(fcmService?.syncCurrentToken() ?? Future.value());
             }
             final idx = db.users.indexWhere((u) => u.id == restoredUser.id);
             if (idx == -1) {
@@ -60,7 +72,11 @@ class AuthRepositoryImpl implements AuthRepository {
     } catch (_) {}
   }
 
-  void _syncUserToLocalCache(UserEntity user, {String? token}) {
+  void _syncUserToLocalCache(
+    UserEntity user, {
+    String? token,
+    bool isRemote = false,
+  }) {
     final idx = db.users.indexWhere((u) => u.id == user.id);
     if (idx == -1) {
       db.users.add(user);
@@ -68,11 +84,12 @@ class AuthRepositoryImpl implements AuthRepository {
       db.users[idx] = user;
     }
     db.currentUser = user;
+    final resolvedToken = isRemote ? (token ?? remote.apiClient.accessToken) : null;
     sessionStorage.saveSession(
-      token: token ?? remote.apiClient.accessToken,
+      token: resolvedToken,
       userJson: jsonEncode(UserModel.toJson(user)),
     );
-    if ((token ?? remote.apiClient.accessToken ?? '').isNotEmpty) {
+    if (isRemote && (resolvedToken ?? '').trim().isNotEmpty) {
       unawaited(fcmService?.syncCurrentToken() ?? Future.value());
     }
   }
@@ -103,8 +120,17 @@ class AuthRepositoryImpl implements AuthRepository {
 
     try {
       final remoteRes = await remote.login(normalizedEmail, password);
-      _syncUserToLocalCache(remoteRes.user, token: remoteRes.token);
+      _isRemoteSession = true;
+      _syncUserToLocalCache(
+        remoteRes.user,
+        token: remoteRes.token,
+        isRemote: true,
+      );
       socketService.connect(remoteRes.user.id);
+      unawaited(
+        analyticsService?.onRemoteLoginSuccess(remoteRes.user) ??
+            Future.value(),
+      );
       return Result.success(remoteRes.user);
     } on DioException catch (e) {
       final statusCode = e.response?.statusCode ?? 0;
@@ -126,8 +152,11 @@ class AuthRepositoryImpl implements AuthRepository {
       );
     }
 
+    // Đăng nhập tài khoản local mẫu: không ghi nhận Analytics login và không đăng ký FCM token.
+    _isRemoteSession = false;
+    remote.clearToken();
     final user = db.users[idx];
-    _syncUserToLocalCache(user);
+    _syncUserToLocalCache(user, isRemote: false);
     socketService.connect(user.id);
     return Result.success(user);
   }
@@ -223,8 +252,17 @@ class AuthRepositoryImpl implements AuthRepository {
 
     try {
       final remoteRes = await remote.verifyRegisterOtp(cleanEmail, cleanOtp);
-      _syncUserToLocalCache(remoteRes.user, token: remoteRes.token);
+      _isRemoteSession = true;
+      _syncUserToLocalCache(
+        remoteRes.user,
+        token: remoteRes.token,
+        isRemote: true,
+      );
       socketService.connect(remoteRes.user.id);
+      unawaited(
+        analyticsService?.onRemoteSignUpSuccess(remoteRes.user) ??
+            Future.value(),
+      );
       return Result.success(remoteRes.user);
     } on DioException catch (e) {
       if (e.response != null) {
@@ -248,7 +286,9 @@ class AuthRepositoryImpl implements AuthRepository {
       );
     }
 
-    // Luôn khởi tạo Role mặc định là USER và Avatar xám mặc định
+    // Luôn khởi tạo Role mặc định là USER và Avatar xám mặc định (local fallback: không ghi Analytics/FCM)
+    _isRemoteSession = false;
+    remote.clearToken();
     final created = UserEntity(
       id: 'u_${DateTime.now().millisecondsSinceEpoch}',
       email: draft.email,
@@ -262,7 +302,7 @@ class AuthRepositoryImpl implements AuthRepository {
     db.users.add(created);
     db.passwordsByEmail[cleanEmail] = draft.password;
     db.registerDraftsByEmail.remove(cleanEmail);
-    _syncUserToLocalCache(created);
+    _syncUserToLocalCache(created, isRemote: false);
     socketService.connect(created.id);
     return Result.success(created);
   }
@@ -347,17 +387,23 @@ class AuthRepositoryImpl implements AuthRepository {
     if (db.currentUser == null) {
       return Result.success(null);
     }
-    try {
-      final freshUser = await remote.getMe();
-      _syncUserToLocalCache(freshUser);
-      return Result.success(freshUser);
-    } catch (_) {
-      final latestIdx = db.users.indexWhere((u) => u.id == db.currentUser!.id);
-      if (latestIdx != -1) {
-        db.currentUser = db.users[latestIdx];
-      }
-      return Result.success(db.currentUser);
+    if (_isRemoteSession &&
+        (remote.apiClient.accessToken ?? '').trim().isNotEmpty) {
+      try {
+        final freshUser = await remote.getMe();
+        _syncUserToLocalCache(freshUser, isRemote: true);
+        unawaited(
+          analyticsService?.restoreRemoteUserContext(freshUser) ??
+              Future.value(),
+        );
+        return Result.success(freshUser);
+      } catch (_) {}
     }
+    final latestIdx = db.users.indexWhere((u) => u.id == db.currentUser!.id);
+    if (latestIdx != -1) {
+      db.currentUser = db.users[latestIdx];
+    }
+    return Result.success(db.currentUser);
   }
 
   @override
@@ -377,7 +423,7 @@ class AuthRepositoryImpl implements AuthRepository {
         avatarUrl: avatarUrl,
         coverUrl: coverUrl,
       );
-      _syncUserToLocalCache(updatedRemote);
+      _syncUserToLocalCache(updatedRemote, isRemote: _isRemoteSession);
       return Result.success(updatedRemote);
     } on DioException catch (e) {
       if (e.response != null) {
@@ -403,19 +449,27 @@ class AuthRepositoryImpl implements AuthRepository {
     );
     db.users[idx] = updated;
     if (db.currentUser?.id == userId) {
-      _syncUserToLocalCache(updated);
+      _syncUserToLocalCache(updated, isRemote: _isRemoteSession);
     }
     return Result.success(updated);
   }
 
   @override
   Future<Result<void>> logout() async {
-    // Dọn dẹp sạch Token/Session cục bộ & đóng WebSocket
+    final wasRemote = _isRemoteSession;
+    _isRemoteSession = false;
+    // Gỡ FCM token trên Backend khi JWT vẫn còn hiệu lực, sau đó mới xoá JWT
+    if (wasRemote) {
+      await (fcmService?.clearTokenOnLogout() ?? Future.value());
+    }
+    unawaited(
+      analyticsService?.onLogout(wasRemoteSession: wasRemote) ??
+          Future.value(),
+    );
     remote.clearToken();
     db.currentUser = null;
     sessionStorage.clearSession();
     socketService.disconnect();
-    unawaited(fcmService?.clearTokenOnLogout() ?? Future.value());
     return Result.success(null);
   }
 }

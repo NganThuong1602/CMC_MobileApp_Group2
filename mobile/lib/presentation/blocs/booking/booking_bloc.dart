@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../../core/enums/app_enums.dart';
+import '../../../core/services/analytics_service.dart';
 import '../../../core/services/booking_slot_calculator.dart';
 import '../../../domain/entities/barber_entity.dart';
 import '../../../domain/entities/service_entity.dart';
@@ -200,11 +202,13 @@ class BookingBloc extends Bloc<BookingEvent, BookingState> {
   final ShopRepository shopRepository;
   final BookingRepository bookingRepository;
   final BookingSlotCalculator calculator;
+  final AnalyticsService? analyticsService;
 
   BookingBloc({
     required this.shopRepository,
     required this.bookingRepository,
     required this.calculator,
+    this.analyticsService,
   }) : super(BookingState.initial()) {
     on<BookingInitialized>(_onInitialized);
     on<BookingBarberSelected>(_onBarberSelected);
@@ -237,6 +241,13 @@ class BookingBloc extends Bloc<BookingEvent, BookingState> {
 
     final barbers = barbersRes.data ?? [];
     final services = servicesRes.data ?? [];
+    unawaited(
+      analyticsService?.logBookingStart(
+            hasPreselectedBarber: event.preselectedBarberId != null,
+            availableServiceCount: services.length,
+          ) ??
+          Future.value(),
+    );
     BarberEntity? initialBarber = barbers.isNotEmpty ? barbers.first : null;
     if (event.preselectedBarberId != null) {
       final matched =

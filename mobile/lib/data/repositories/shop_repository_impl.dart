@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'package:dio/dio.dart';
 import '../../core/constants/app_constants.dart';
 import '../../core/enums/app_enums.dart';
 import '../../core/error/failures.dart';
 import '../../core/network/socket_service.dart';
+import '../../core/services/analytics_service.dart';
 import '../../core/utils/result.dart';
 import '../../domain/entities/barber_entity.dart';
 import '../../domain/entities/finance_entities.dart';
@@ -18,11 +20,13 @@ class ShopRepositoryImpl implements ShopRepository {
   final InMemoryDatabase db;
   final RemoteApiDataSource remote;
   final SocketService socketService;
+  final AnalyticsService? analyticsService;
 
   const ShopRepositoryImpl({
     required this.db,
     required this.remote,
     required this.socketService,
+    this.analyticsService,
   });
 
   void _syncShopToLocal(ShopEntity shop) {
@@ -456,6 +460,13 @@ class ShopRepositoryImpl implements ShopRepository {
       remoteTx = await remote.triggerSePayWebhook(
         transferContent: tx.transferContent,
         amount: tx.amount,
+      );
+      unawaited(
+        analyticsService?.logPaymentSuccess(
+              paymentType: tx.type.toLowerCase(),
+              amountVnd: tx.amount,
+            ) ??
+            Future.value(),
       );
       if (tx.type == 'REGISTER_SHOP') {
         final bundle = await remote.getMyOwnedShop();
@@ -1444,5 +1455,19 @@ class ShopRepositoryImpl implements ShopRepository {
       return Result.success(remoteList);
     } catch (_) {}
     return Result.success(List.unmodifiable(_offlineShopReports));
+  }
+
+  @override
+  Future<Result<void>> markAdminShopReportsSeen() async {
+    try {
+      await remote.markAdminShopReportsSeen();
+    } catch (_) {}
+    for (int i = 0; i < _offlineShopReports.length; i++) {
+      if (!_offlineShopReports[i].isSeenByAdmin) {
+        _offlineShopReports[i] =
+            _offlineShopReports[i].copyWith(isSeenByAdmin: true);
+      }
+    }
+    return Result.success(null);
   }
 }

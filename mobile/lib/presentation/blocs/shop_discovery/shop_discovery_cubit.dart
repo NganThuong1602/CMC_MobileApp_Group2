@@ -259,9 +259,14 @@ class ShopDiscoveryCubit extends Cubit<ShopDiscoveryState> {
     );
   }
 
+  void stopLocationTimers() {
+    _availabilityTimer?.cancel();
+    _availabilityTimer = null;
+  }
+
   @override
   Future<void> close() async {
-    _availabilityTimer?.cancel();
+    stopLocationTimers();
     await _locationSub?.cancel();
     return super.close();
   }

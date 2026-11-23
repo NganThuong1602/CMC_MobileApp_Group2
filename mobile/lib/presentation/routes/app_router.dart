@@ -1,6 +1,8 @@
 import 'dart:async';
-import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:go_router/go_router.dart';
+import '../../core/di/injection_container.dart';
+import '../../core/services/analytics_service.dart';
 import '../blocs/auth/auth_cubit.dart';
 import '../pages/account/my_bookings_page.dart';
 import '../pages/account/notifications_page.dart';
@@ -33,9 +35,14 @@ class AppRouter {
   AppRouter._();
 
   static GoRouter createRouter(AuthCubit authCubit) {
+    final analytics =
+        sl.isRegistered<AnalyticsService>() ? sl<AnalyticsService>() : null;
     return GoRouter(
       initialLocation: authCubit.state.isAuthenticated ? '/' : '/login',
       refreshListenable: GoRouterRefreshStream(authCubit.stream),
+      observers: <NavigatorObserver>[
+        if (analytics != null) analytics.routeObserver,
+      ],
       redirect: (context, state) {
         final loggedIn = authCubit.state.isAuthenticated;
         final loc = state.matchedLocation;
@@ -43,13 +50,28 @@ class AppRouter {
 
         // Bắt buộc đăng nhập/đăng ký khi chưa xác thực hoặc vừa bấm Đăng xuất -> chuyển thẳng về /login
         if (!loggedIn) {
-          if (loc == '/auth') return '/login';
-          return isAuthRoute ? null : '/login';
+          final target =
+              loc == '/auth' ? '/login' : (isAuthRoute ? null : '/login');
+          final effective = target ?? loc;
+          if (analytics != null) {
+            unawaited(analytics.logScreenView(routeLocation: effective));
+          }
+          return target;
         }
 
         // Đã đăng nhập mà đang ở trang /login -> đẩy thẳng vào Trang chủ /
         if (loggedIn && isAuthRoute) {
+          if (analytics != null) {
+            unawaited(analytics.logScreenView(routeLocation: '/'));
+          }
           return '/';
+        }
+        if (analytics != null) {
+          unawaited(
+            analytics.logScreenView(
+              routeLocation: state.uri.toString(),
+            ),
+          );
         }
         return null;
       },

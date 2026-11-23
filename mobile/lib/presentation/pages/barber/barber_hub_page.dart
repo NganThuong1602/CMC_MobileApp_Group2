@@ -508,32 +508,36 @@ class _BarberScheduleScreenState extends State<_BarberScheduleScreen> {
               (b) => Container(
                 margin: const EdgeInsets.only(bottom: 10),
                 decoration: BoxDecoration(
-                  color: cs.surface,
                   borderRadius: BorderRadius.circular(14),
                   boxShadow: appColors.cardShadow,
                 ),
-                child: ListTile(
-                  onTap: () => _showCustomerBookingDetail(b),
-                  leading: CircleAvatar(
-                    backgroundColor: b.status == BookingStatus.completed
-                        ? cs.primaryContainer
-                        : appColors.warningContainer,
-                    child: Icon(
-                      b.status == BookingStatus.completed
-                          ? Icons.check_rounded
-                          : Icons.schedule_rounded,
-                      color: b.status == BookingStatus.completed
-                          ? cs.primary
-                          : appColors.warning,
+                child: Material(
+                  color: cs.surface,
+                  borderRadius: BorderRadius.circular(14),
+                  clipBehavior: Clip.antiAlias,
+                  child: ListTile(
+                    onTap: () => _showCustomerBookingDetail(b),
+                    leading: CircleAvatar(
+                      backgroundColor: b.status == BookingStatus.completed
+                          ? cs.primaryContainer
+                          : appColors.warningContainer,
+                      child: Icon(
+                        b.status == BookingStatus.completed
+                            ? Icons.check_rounded
+                            : Icons.schedule_rounded,
+                        color: b.status == BookingStatus.completed
+                            ? cs.primary
+                            : appColors.warning,
+                      ),
                     ),
-                  ),
-                  title: Text(
-                    '${b.timeRangeLabel} • ${b.customerName}',
-                    style: tt.bodyStrong,
-                  ),
-                  subtitle: Text(
-                    '${AppFormatters.formatVnd(b.totalPrice)} • ${b.status.label}',
-                    style: tt.bodySmallMuted,
+                    title: Text(
+                      '${b.timeRangeLabel} • ${b.customerName}',
+                      style: tt.bodyStrong,
+                    ),
+                    subtitle: Text(
+                      '${AppFormatters.formatVnd(b.totalPrice)} • ${b.status.label}',
+                      style: tt.bodySmallMuted,
+                    ),
                   ),
                 ),
               ),

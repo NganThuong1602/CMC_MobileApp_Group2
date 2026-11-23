@@ -153,6 +153,7 @@ class _MainShellPageState extends State<MainShellPage> {
           HomePage(onNavigateToMapTab: goToMap),
           const MapPage(),
           MyShopPage(
+            isActiveTab: _currentIndex == 2,
             openCustomerConsult: widget.openCustomerConsult,
             openManageServices: widget.openManageServices,
             initialChatRoomId: widget.initialChatRoomId,

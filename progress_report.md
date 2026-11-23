@@ -212,10 +212,57 @@
 - **Luồng Xem đánh giá cho Quản lý (`my_shop_page.dart`):**
   - Trang Quản lý quán có thêm mục **`Xem đánh giá`** để chủ quán xem điểm trung bình và danh sách toàn bộ đánh giá của khách hàng (tên người đánh giá, số sao và nội dung đánh giá).
 
+### 17. Bản cập nhật v4.5 — Badge số đỏ cho Xem đánh giá (Manager) & Báo cáo (Admin), Tích hợp Firebase Analytics, Chuẩn hóa FCM Push (Android + Web Service Worker) & Bảo mật `.env.example`
+- **Badge số nhỏ màu đỏ cho `Xem đánh giá` (Manager) và `Báo cáo` (Admin) (`community.entity.ts`, `community.module.ts`, `shops.module.ts`, `my_shop_page.dart`, `admin_hub_page.dart`):**
+  - Khi người dùng gửi đánh giá mới hoặc báo cáo quán mới, hệ thống **không gửi thông báo vào chuông thông báo**, mà tăng bộ đếm chưa xem (`isSeenByManager: false`, `isSeenByAdmin: false`) và hiển thị **huy hiệu số nhỏ màu đỏ** trực tiếp trên dòng **`Xem đánh giá`** (trang Quản lý của Manager) và dòng **`Báo cáo`** (trang Quản trị của Admin).
+  - Khi Manager bấm vào `Xem đánh giá` (`PATCH /api/v1/shops/:shopId/reviews/mark-seen`) hoặc Admin bấm vào `Báo cáo` (`PATCH /api/v1/shops/admin/reports/mark-seen`), hệ thống tự động đánh dấu đã xem và xoá số đỏ.
+- **Tích hợp Firebase Analytics (`pubspec.yaml`, `firebase_env_config.dart`, `analytics_service.dart`, `auth_repository_impl.dart`, `booking_repository_impl.dart`, `shop_repository_impl.dart`, `booking_bloc.dart`, `app_router.dart`, `app.dart`, `notifications_page.dart`):**
+  - Tích hợp `firebase_analytics: ^13.1.0` qua `AnalyticsService` dùng chung.
+  - Chỉ ghi `login` sau khi NestJS `/auth/login` xác nhận thành công và `sign_up` sau khi `/auth/register/verify-otp` hoàn tất (chống ghi trùng, bỏ qua tài khoản mẫu local và khôi phục session).
+  - Gắn `user_id` dạng mã phân tích nội bộ băm một chiều (`bs_usr_<16-hex>`) và user property `account_role` (`customer`/`barber`/`manager`/`admin`); tự động xoá khi `logout`.
+  - Ghi các sự kiện: `login`, `sign_up`, `logout`, `screen_view` (chống ghi trùng khi GoRouter rebuild), `booking_start`, `booking_created`, `booking_cancelled`, `payment_success`, `notification_received`, `notification_opened`.
+  - Bộ lọc `_sanitizeParameters` chặn tuyệt đối email, SĐT, họ tên, mật khẩu, OTP, JWT, FCM token, nội dung chat và dữ liệu cá nhân.
+- **Hoàn thiện FCM Push cho Android & Web (`MainActivity.kt`, `fcm_service.dart`, `notifications.module.ts`, `firebase-messaging-sw.js`):**
+  - Tạo Notification Channel `barbersmart_notifications` (`IMPORTANCE_HIGH`) ngay trong `MainActivity.kt` (Android 8.0+) đồng bộ với `AndroidManifest.xml` và payload `android.notification.channelId` từ Backend.
+  - Kiểm tra quyền thông báo thực tế (Android 13+ & Web), đồng bộ FCM token khi login remote / restore session / token refresh, gỡ token (`DELETE /api/v1/notifications/fcm-token`) khi logout, và không đăng ký token cho tài khoản mẫu local.
+  - Backend đọc kết quả từng token từ `sendEachForMulticast` và tự động xoá các token hết hạn / không hợp lệ (`invalid-registration-token`, `registration-token-not-registered`).
+  - Bổ sung `mobile/web/firebase-messaging-sw.js` và hỗ trợ Web FCM qua `--dart-define` (`FIREBASE_WEB_API_KEY`, `FIREBASE_WEB_APP_ID`, `FIREBASE_WEB_VAPID_KEY`).
+- **Bảo mật file mẫu `backend/.env.example`:**
+  - Thay toàn bộ thông tin nhạy cảm trong `backend/.env.example` bằng giá trị placeholder an toàn (giữ nguyên `backend/.env` cho môi trường chạy cục bộ).
+
+### 18. Bản cập nhật v4.6 — Sửa lỗi FCM Token trên Android Emulator & Tích hợp Web Push VAPID Key
+- **Khắc phục triệt để lỗi cấp FCM Token trên Android Emulator (`AndroidManifest.xml` & `fcm_service.dart`):**
+  - Bổ sung `<meta-data android:name="firebase_messaging_installation_id_enabled" android:value="true" />` và `firebase_messaging_auto_init_enabled = true` vào `AndroidManifest.xml`, xử lý dứt điểm lỗi `API disabled` trong Logcat khiến Emulator không lấy được token.
+  - Chuyển `fcm_service.dart` về gọi chuẩn `FirebaseMessaging.instance.getToken()` đồng bộ token trực tiếp lên `POST /api/v1/notifications/fcm-token`.
+- **Tích hợp Web Push VAPID Key (`firebase_env_config.dart`):**
+  - Thiết lập VAPID public key (`BDyH9eHTIHmwOVaAhcPp--D8i6DbEh4H29hS1vDwjzSJxAL6rHGGLZNlFjOKpy67yZ3iUglSwhko_2imbiDDTRs`) làm mặc định trong `FirebaseEnvConfig.webVapidKey` cho Web Chrome Push Notifications.
+- **Cơ chế Fallback Real-time Socket.IO In-App Notification (`realtime.module.ts`, `notifications.module.ts`, `app.dart`, `socket_service.dart`):**
+  - Khi có thông báo mới (tin nhắn chat, duyệt quán, trạng thái lịch), hệ thống phát đồng thời qua Socket.IO tới người nhận (`user:<id>`), hiển thị banner in-app nổi ngay lập tức kể cả khi FCM đang có độ trễ mạng.
+- **Xác thực toàn diện:**
+  - `flutter analyze` đạt 0 lỗi (`No issues found!`), `flutter test` toàn bộ 4 bài test vượt qua, `npm --prefix backend run build` pass 100%.
+
 ---
 
 ## 🚧 Đang làm dở
-- Không có mục nào đang làm dở. Toàn bộ các hạng mục đến **v4.1** đã hoàn thiện, vượt qua `nest build`, kiểm thử API trực tiếp với Supabase PostgreSQL (`GET /posts/forum` trả về cả `BARBER` và `MANAGER`) và `dart analyze` (`No issues found!`).
+- Không có mục nào đang làm dở. Toàn bộ các hạng mục đến **v4.6** đã hoàn thiện 100%.
+
+---
+
+## ⏳ Chưa làm (Tuỳ chọn mở rộng khi phát hành Production lên CH Play / App Store)
+1. Thay `ngrokDomain` trong `mobile/lib/core/constants/app_constants.dart` (hoặc truyền `--dart-define=API_HOST=https://api.tenmiencuaban.com` khi build APK/AAB release) khi chuyển Backend từ máy cá nhân lên VPS/Cloud cố định.
+2. Thêm file cấu hình native `android/app/google-services.json` nếu muốn nhận Push Notification FCM khi đóng hẳn app trên máy Android vật lý.
+
+---
+
+## ⏭️ Lệnh tiếp theo
+Ở lần làm việc tiếp theo (ví dụ kiểm thử thanh toán VietQR SePay thực tế, đóng gói file `.apk` / `.aab` đăng CH Play, hoặc tinh chỉnh thêm nghiệp vụ), bạn chỉ cần copy câu lệnh sau gửi lại cho tôi:
+
+> **"Hãy đọc file [progress_report.md](file:///c:/Github/CMC_MobileApp_Group2/progress_report.md) và [project_prompt.md](file:///c:/Github/CMC_MobileApp_Group2/project_prompt.md), kiểm tra trạng thái kết nối hiện tại của dự án BarberSmart và hỗ trợ tôi kiểm thử luồng đặt lịch / thanh toán SePay hoặc đóng gói bản cài đặt Android APK."**
+
+---
+
+## 🚧 Đang làm dở
+- Không có mục nào đang làm dở. Toàn bộ các hạng mục đến **v4.5** đã hoàn thiện, vượt qua `nest build`, `flutter analyze`, `flutter test` và build Android debug / Web.
 
 ---
 

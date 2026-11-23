@@ -166,6 +166,7 @@ class ShopReportEntity extends Equatable {
   final String reporterEmail;
   final String reporterPhone;
   final String reason;
+  final bool isSeenByAdmin;
   final DateTime createdAt;
 
   const ShopReportEntity({
@@ -178,8 +179,27 @@ class ShopReportEntity extends Equatable {
     this.reporterEmail = '',
     this.reporterPhone = '',
     required this.reason,
+    this.isSeenByAdmin = false,
     required this.createdAt,
   });
+
+  ShopReportEntity copyWith({
+    bool? isSeenByAdmin,
+  }) {
+    return ShopReportEntity(
+      id: id,
+      shopId: shopId,
+      shopName: shopName,
+      shopAddress: shopAddress,
+      reporterId: reporterId,
+      reporterName: reporterName,
+      reporterEmail: reporterEmail,
+      reporterPhone: reporterPhone,
+      reason: reason,
+      isSeenByAdmin: isSeenByAdmin ?? this.isSeenByAdmin,
+      createdAt: createdAt,
+    );
+  }
 
   @override
   List<Object?> get props => [
@@ -192,6 +212,7 @@ class ShopReportEntity extends Equatable {
         reporterEmail,
         reporterPhone,
         reason,
+        isSeenByAdmin,
         createdAt,
       ];
 }

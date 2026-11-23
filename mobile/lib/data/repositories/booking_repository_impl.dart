@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'package:dio/dio.dart';
 import '../../core/constants/app_constants.dart';
 import '../../core/enums/app_enums.dart';
 import '../../core/error/failures.dart';
+import '../../core/services/analytics_service.dart';
 import '../../core/services/booking_slot_calculator.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/utils/result.dart';
@@ -17,11 +19,13 @@ class BookingRepositoryImpl implements BookingRepository {
   final InMemoryDatabase db;
   final RemoteApiDataSource remote;
   final BookingSlotCalculator calculator;
+  final AnalyticsService? analyticsService;
 
   const BookingRepositoryImpl({
     required this.db,
     required this.remote,
     required this.calculator,
+    this.analyticsService,
   });
 
   String _formatDateYyyyMmDd(DateTime d) {
@@ -185,6 +189,16 @@ class BookingRepositoryImpl implements BookingRepository {
         db.transactions.add(qrTx);
         db.pendingBookingIdByPaymentCode[qrTx.paymentCode] = createdRemote.id;
       }
+
+      unawaited(
+        analyticsService?.logBookingCreated(
+              serviceCount: serviceIds.length,
+              durationMinutes: createdRemote.totalDurationMinutes,
+              paymentMethod: paymentMethod.name,
+              totalPriceVnd: createdRemote.totalPrice,
+            ) ??
+            Future.value(),
+      );
 
       return Result.success(
         CreatedBookingBundle(booking: createdRemote, paymentQr: paymentQr),
@@ -395,6 +409,7 @@ class BookingRepositoryImpl implements BookingRepository {
       final cancelledRemote = await remote.cancelBooking(bookingId);
       final idx = db.bookings.indexWhere((b) => b.id == bookingId);
       if (idx != -1) db.bookings[idx] = cancelledRemote;
+      unawaited(analyticsService?.logBookingCancelled() ?? Future.value());
       return Result.success(cancelledRemote);
     } on DioException catch (e) {
       if (e.response != null) {
@@ -430,6 +445,13 @@ class BookingRepositoryImpl implements BookingRepository {
       final completedRemote = await remote.confirmBookingPaid(bookingId);
       final idx = db.bookings.indexWhere((b) => b.id == bookingId);
       if (idx != -1) db.bookings[idx] = completedRemote;
+      unawaited(
+        analyticsService?.logPaymentSuccess(
+              paymentType: 'cash_at_shop',
+              amountVnd: completedRemote.totalPrice,
+            ) ??
+            Future.value(),
+      );
       return Result.success(completedRemote);
     } on DioException catch (e) {
       if (e.response != null) {

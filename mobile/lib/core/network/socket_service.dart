@@ -13,11 +13,15 @@ class SocketService {
       StreamController<Map<String, dynamic>>.broadcast();
   final _newMessageCtrl = StreamController<Map<String, dynamic>>.broadcast();
   final _roleUpdatedCtrl = StreamController<Map<String, dynamic>>.broadcast();
+  final _newNotificationCtrl =
+      StreamController<Map<String, dynamic>>.broadcast();
 
   Stream<Map<String, dynamic>> get onPaymentSuccess =>
       _paymentSuccessCtrl.stream;
   Stream<Map<String, dynamic>> get onNewChatMessage => _newMessageCtrl.stream;
   Stream<Map<String, dynamic>> get onRoleUpdated => _roleUpdatedCtrl.stream;
+  Stream<Map<String, dynamic>> get onNewNotification =>
+      _newNotificationCtrl.stream;
 
   void connect(String userId) {
     disconnect();
@@ -46,6 +50,12 @@ class SocketService {
     socket.on('user.role_updated', (data) {
       if (data is Map) {
         _roleUpdatedCtrl.add(Map<String, dynamic>.from(data));
+      }
+    });
+
+    socket.on('notification.new', (data) {
+      if (data is Map) {
+        _newNotificationCtrl.add(Map<String, dynamic>.from(data));
       }
     });
 

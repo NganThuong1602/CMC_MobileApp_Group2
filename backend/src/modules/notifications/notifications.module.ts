@@ -35,6 +35,16 @@ const INVALID_FCM_ERROR_CODES = new Set<string>([
 export class NotificationsService {
   private readonly logger = new Logger(NotificationsService.name);
   private fcmReady = false;
+  private realtimeEmitter?: (
+    recipientId: string,
+    payload: Record<string, any>,
+  ) => void;
+
+  registerRealtimeEmitter(
+    emitter: (recipientId: string, payload: Record<string, any>) => void,
+  ) {
+    this.realtimeEmitter = emitter;
+  }
 
   constructor(
     private readonly config: ConfigService,
@@ -153,6 +163,20 @@ export class NotificationsService {
         metadata: params.metadata,
       }),
     );
+
+    if (this.realtimeEmitter) {
+      try {
+        this.realtimeEmitter(params.recipientId, {
+          id: saved.id,
+          recipientId: saved.recipientId,
+          title: saved.title,
+          body: saved.body,
+          type: resolvedType,
+          metadata: params.metadata ?? {},
+          createdAt: saved.createdAt,
+        });
+      } catch (_) {}
+    }
 
     if (this.fcmReady) {
       const tokenEntities = await this.tokenRepo.find({

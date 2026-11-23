@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/di/injection_container.dart';
 import '../../../core/enums/app_enums.dart';
+import '../../../core/services/analytics_service.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../domain/entities/social_entities.dart';
@@ -219,6 +221,14 @@ class _NotificationsPageState extends State<NotificationsPage> {
                     return InkWell(
                       borderRadius: BorderRadius.circular(14),
                       onTap: () async {
+                        if (sl.isRegistered<AnalyticsService>()) {
+                          unawaited(
+                            sl<AnalyticsService>().logNotificationOpened(
+                              notificationType: n.type.name,
+                              source: 'in_app_list',
+                            ),
+                          );
+                        }
                         final currentUser =
                             context.read<AuthCubit>().state.user;
                         await sl<SocialRepository>().markNotificationRead(n.id);

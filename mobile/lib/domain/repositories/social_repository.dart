@@ -42,6 +42,8 @@ abstract class SocialRepository {
     required String comment,
   });
 
+  Future<Result<void>> markShopReviewsSeen(String shopId);
+
   Future<Result<ChatRoomEntity>> getOrCreateShopChatRoom({
     required String shopId,
     required String customerId,

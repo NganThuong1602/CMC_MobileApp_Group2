@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'core/constants/app_constants.dart';
 import 'core/di/injection_container.dart';
 import 'core/network/socket_service.dart';
+import 'core/services/analytics_service.dart';
 import 'core/services/fcm_service.dart';
 import 'core/theme/app_theme.dart';
 import 'presentation/blocs/auth/auth_cubit.dart';
@@ -28,6 +29,8 @@ class _BarberSmartAppState extends State<BarberSmartApp> {
   StreamSubscription<RemoteMessage>? _fcmForegroundSub;
   StreamSubscription<RemoteMessage>? _fcmTapSub;
   StreamSubscription<Map<String, dynamic>>? _roleUpdatedSub;
+  StreamSubscription<Map<String, dynamic>>? _socketNotifSub;
+  final Set<String> _displayedForegroundNotifIds = <String>{};
 
   @override
   void initState() {
@@ -41,7 +44,8 @@ class _BarberSmartAppState extends State<BarberSmartApp> {
 
   void _bindRoleUpgradeListener() {
     if (!sl.isRegistered<SocketService>()) return;
-    _roleUpdatedSub = sl<SocketService>().onRoleUpdated.listen((payload) async {
+    final socket = sl<SocketService>();
+    _roleUpdatedSub = socket.onRoleUpdated.listen((payload) async {
       await _authCubit.refreshCurrentUser();
       final newRole = (payload['newRole'] ?? '').toString().toUpperCase();
       if (newRole == 'MANAGER') {
@@ -49,17 +53,58 @@ class _BarberSmartAppState extends State<BarberSmartApp> {
         _router.go('/?tab=2&openServices=1&ts=$ts');
       }
     });
+
+    _socketNotifSub = socket.onNewNotification.listen((payload) {
+      final currentUserId = _authCubit.state.user?.id;
+      if (currentUserId != null && currentUserId.isNotEmpty) {
+        unawaited(_shopDiscoveryCubit.loadAll(userId: currentUserId));
+      }
+      final notifId = (payload['id'] ?? '').toString().trim();
+      if (notifId.isNotEmpty && !_displayedForegroundNotifIds.add(notifId)) {
+        return;
+      }
+      final title = (payload['title'] ?? '').toString().trim();
+      final body = (payload['body'] ?? '').toString().trim();
+      _showInAppNotificationBanner(title: title, body: body);
+    });
   }
 
   void _bindFcmListeners() {
     if (!sl.isRegistered<FcmService>()) return;
     final fcm = sl<FcmService>();
-    _fcmForegroundSub = fcm.onForegroundMessage.listen(_showForegroundBanner);
-    _fcmTapSub = fcm.onNotificationTap.listen((_) => _openNotificationsPage());
+    _fcmForegroundSub = fcm.onForegroundMessage.listen((message) {
+      final rawType = (message.data['type'] ?? 'SYSTEM').toString();
+      if (sl.isRegistered<AnalyticsService>()) {
+        unawaited(
+          sl<AnalyticsService>().logNotificationReceived(
+            notificationType: rawType,
+            appState: 'foreground',
+          ),
+        );
+      }
+      final currentUserId = _authCubit.state.user?.id;
+      if (currentUserId != null && currentUserId.isNotEmpty) {
+        unawaited(_shopDiscoveryCubit.loadAll(userId: currentUserId));
+      }
+      final notifId = (message.data['notificationId'] ?? '').toString().trim();
+      if (notifId.isNotEmpty && !_displayedForegroundNotifIds.add(notifId)) {
+        return;
+      }
+      _showForegroundBanner(message);
+    });
+    _fcmTapSub = fcm.onNotificationTap.listen(
+      (message) => _handleNotificationNavigation(
+        message,
+        source: 'background_tap',
+      ),
+    );
     final initial = fcm.consumePendingInitialMessage();
     if (initial != null) {
       WidgetsBinding.instance.addPostFrameCallback(
-        (_) => _openNotificationsPage(),
+        (_) => _handleNotificationNavigation(
+          initial,
+          source: 'cold_start',
+        ),
       );
     }
   }
@@ -69,9 +114,48 @@ class _BarberSmartAppState extends State<BarberSmartApp> {
     _router.push('/notifications');
   }
 
+  Future<void> _handleNotificationNavigation(
+    RemoteMessage message, {
+    required String source,
+  }) async {
+    final rawType = (message.data['type'] ?? 'SYSTEM').toString();
+    if (sl.isRegistered<AnalyticsService>()) {
+      unawaited(
+        sl<AnalyticsService>().logNotificationOpened(
+          notificationType: rawType,
+          source: source,
+        ),
+      );
+    }
+    if (!_authCubit.state.isAuthenticated) return;
+
+    final typeUpper = rawType.trim().toUpperCase();
+    final roomId = (message.data['roomId'] ?? '').toString().trim();
+    final approved = (message.data['approved'] ?? '').toString().trim();
+
+    if (typeUpper == 'CHAT_MESSAGE' && roomId.isNotEmpty) {
+      _router.push('/chat/$roomId');
+      return;
+    }
+    if (typeUpper == 'SHOP_APPROVAL' && approved == 'true') {
+      await _authCubit.refreshCurrentUser();
+      final ts = DateTime.now().millisecondsSinceEpoch;
+      _router.go('/?tab=2&ts=$ts');
+      return;
+    }
+    _openNotificationsPage();
+  }
+
   void _showForegroundBanner(RemoteMessage message) {
     final title = message.notification?.title?.trim() ?? '';
     final body = message.notification?.body?.trim() ?? '';
+    _showInAppNotificationBanner(title: title, body: body);
+  }
+
+  void _showInAppNotificationBanner({
+    required String title,
+    required String body,
+  }) {
     if (title.isEmpty && body.isEmpty) return;
 
     final messenger = _scaffoldMessengerKey.currentState;
@@ -118,6 +202,7 @@ class _BarberSmartAppState extends State<BarberSmartApp> {
     _fcmForegroundSub?.cancel();
     _fcmTapSub?.cancel();
     _roleUpdatedSub?.cancel();
+    _socketNotifSub?.cancel();
     super.dispose();
   }
 

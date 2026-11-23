@@ -7,7 +7,9 @@ import 'package:barber_booking_app/core/di/injection_container.dart';
 import 'package:barber_booking_app/core/enums/app_enums.dart';
 import 'package:barber_booking_app/domain/entities/user_entity.dart';
 import 'package:barber_booking_app/presentation/blocs/auth/auth_cubit.dart';
+import 'package:barber_booking_app/presentation/blocs/shop_discovery/shop_discovery_cubit.dart';
 import 'package:barber_booking_app/presentation/pages/account/account_page.dart';
+import 'package:barber_booking_app/presentation/pages/manager/my_shop_page.dart';
 
 void main() {
   setUpAll(() {
@@ -31,7 +33,7 @@ void main() {
         const AuthState(
           status: AuthStatus.authenticated,
           user: UserEntity(
-            id: 'user-customer-1',
+            id: 'u_customer_1',
             fullName: 'Nguyễn Tuấn Anh',
             email: 'customer@barbersmart.vn',
             phone: '0901234567',
@@ -76,12 +78,12 @@ void main() {
         await tester.pump(const Duration(milliseconds: 150));
       }
 
-      // 5. Chuyển sang Role MANAGER -> kiểm tra tab Quản lý có mục "Quản lý dịch vụ" riêng biệt
+      // 5. Chuyển sang Role MANAGER -> kiểm tra tab Quản lý có mục "Quản lý dịch vụ" và "Xem đánh giá"
       authCubit.emit(
         const AuthState(
           status: AuthStatus.authenticated,
           user: UserEntity(
-            id: 'user-manager-1',
+            id: 'u_manager_1',
             fullName: 'Trần Minh Quân (Owner)',
             email: 'manager@barbersmart.vn',
             phone: '0912345678',
@@ -99,7 +101,9 @@ void main() {
       expect(find.text('Quản lý thông tin'), findsOneWidget);
       expect(find.text('Quản lý dịch vụ'), findsOneWidget);
       expect(find.text('Quản lý barber'), findsOneWidget);
-      expect(find.text('Doanh thu và lương'), findsOneWidget);
+      await tester.drag(find.byType(MyShopPage), const Offset(0, -250));
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(find.text('Xem đánh giá'), findsOneWidget);
 
       // 6. Mở tab Hồ Sơ, cuộn xuống và bấm Đăng xuất -> về thẳng /login
       await tester.tap(find.text('Hồ Sơ'));
@@ -107,14 +111,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 150));
       }
 
-      await tester.scrollUntilVisible(
-        find.text('Đăng xuất'),
-        200,
-        scrollable: find.descendant(
-          of: find.byType(AccountPage),
-          matching: find.byType(Scrollable),
-        ),
-      );
+      await tester.drag(find.byType(AccountPage), const Offset(0, -300));
       await tester.pump(const Duration(milliseconds: 150));
       await tester.tap(find.text('Đăng xuất'));
       for (int i = 0; i < 8; i++) {
@@ -123,6 +120,7 @@ void main() {
 
       expect(authCubit.state.status, AuthStatus.unauthenticated);
       expect(find.text('Đăng ký'), findsOneWidget);
+      sl<ShopDiscoveryCubit>().stopLocationTimers();
     },
   );
 }

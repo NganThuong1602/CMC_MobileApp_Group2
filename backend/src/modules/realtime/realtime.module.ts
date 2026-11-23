@@ -40,7 +40,16 @@ export class RealtimeGateway
     @InjectRepository(UserEntity)
     private readonly userRepo: Repository<UserEntity>,
     private readonly notificationsService: NotificationsService,
-  ) {}
+  ) {
+    this.notificationsService.registerRealtimeEmitter((userId, payload) => {
+      this.emitNewNotification(userId, payload);
+    });
+  }
+
+  emitNewNotification(userId: string, payload: Record<string, any>) {
+    if (!this.server) return;
+    this.server.to(`user:${userId}`).emit('notification.new', payload);
+  }
 
   handleConnection(client: Socket) {
     const userId = client.handshake.query.userId as string | undefined;

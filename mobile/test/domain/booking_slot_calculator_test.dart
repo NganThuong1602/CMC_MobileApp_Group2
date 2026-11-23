@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:barber_booking_app/core/enums/app_enums.dart';
+import 'package:barber_booking_app/core/services/analytics_service.dart';
 import 'package:barber_booking_app/core/services/booking_slot_calculator.dart';
 import 'package:barber_booking_app/domain/entities/booking_entity.dart';
 import 'package:barber_booking_app/domain/entities/service_entity.dart';
@@ -9,7 +10,7 @@ void main() {
   final testDate = DateTime(2026, 11, 5);
 
   test(
-    'Bước nhảy 15 phút & Chặn tràn giờ qua 11:30 (ca sáng) / 20:30 (ca chiều)',
+    'Tự động xếp ca sáng/chiều & Chặn tràn giờ qua cuối ca',
     () {
       const services = [
         ServiceEntity(
@@ -41,27 +42,18 @@ void main() {
         now: DateTime(2026, 11, 5, 8, 0),
       );
 
-      // Mốc 10:30 + 50p = 11:20 (<= 11:30) -> Cho phép chọn
-      final slot1030 = schedule.morningSlots
-          .firstWhere((s) => s.timeLabel == '10:30');
-      expect(slot1030.isSelectable, isTrue);
+      expect(schedule.morningShift, isNotNull);
+      expect(schedule.morningShift!.isAvailable, isTrue);
+      expect(schedule.morningShift!.startMinutes, 8 * 60 + 30);
+      expect(schedule.morningShift!.endMinutes, 8 * 60 + 30 + 50);
 
-      // Mốc 10:45 + 50p = 11:35 (> 11:30) -> Bắt buộc Disable khóa ngay từ đầu!
-      final slot1045 = schedule.morningSlots
-          .firstWhere((s) => s.timeLabel == '10:45');
-      expect(slot1045.hasDurationConflict, isTrue);
-      expect(slot1045.isSelectable, isFalse);
-
-      // Mốc 19:45 + 50p = 20:35 (> 20:30) -> Bắt buộc Disable khóa ngay từ đầu!
-      final slot1945 = schedule.afternoonSlots
-          .firstWhere((s) => s.timeLabel == '19:45');
-      expect(slot1945.hasDurationConflict, isTrue);
-      expect(slot1945.isSelectable, isFalse);
+      expect(schedule.afternoonShift, isNotNull);
+      expect(schedule.afternoonShift!.isAvailable, isTrue);
     },
   );
 
   test(
-    'Khóa các mốc giờ bị chồng lấn với lịch đã đặt trước',
+    'Khóa các mốc giờ bị chồng lấn với lịch đã đặt trước & Xếp khách tiếp theo cách 5 phút',
     () {
       final existing = [
         BookingEntity(
@@ -75,8 +67,8 @@ void main() {
           customerPhone: '0908123456',
           services: const [],
           date: testDate,
-          startMinutes: 9 * 60, // 09:00
-          endMinutes: 9 * 60 + 45, // 09:45
+          startMinutes: 8 * 60 + 30, // 08:30
+          endMinutes: 9 * 60 + 15, // 09:15
           totalPrice: 120000,
           totalDurationMinutes: 45,
           paymentMethod: PaymentMethod.atShop,
@@ -96,21 +88,63 @@ void main() {
         now: DateTime(2026, 11, 5, 8, 0),
       );
 
-      // 08:30 + 45p = 09:15 (đè lên 09:00) -> khóa tràn lịch
-      final slot0830 = schedule.morningSlots
-          .firstWhere((s) => s.timeLabel == '08:30');
-      expect(slot0830.isSelectable, isFalse);
+      // Khách thứ 2 trong ca sáng tự động xếp lúc 09:15 + 5p = 09:20 -> 10:05
+      expect(schedule.morningShift!.isAvailable, isTrue);
+      expect(schedule.morningShift!.startMinutes, 9 * 60 + 20);
+      expect(schedule.morningShift!.endMinutes, 10 * 60 + 5);
 
-      // 09:00 đang có khách -> isBooked = true (xám)
-      final slot0900 = schedule.morningSlots
-          .firstWhere((s) => s.timeLabel == '09:00');
-      expect(slot0900.isBooked, isTrue);
+      // Kiểm tra xung đột trực tiếp với khung giờ 08:30 - 09:15
+      final conflict = calculator.hasConflict(
+        date: testDate,
+        startMinutes: 8 * 60 + 45,
+        endMinutes: 9 * 60 + 30,
+        shopOpenMinutes: 8 * 60 + 30,
+        shopCloseMinutes: 20 * 60 + 30,
+        existingBookings: existing,
+        activeLocks: const [],
+        now: DateTime(2026, 11, 5, 8, 0),
+      );
+      expect(conflict, isTrue);
+    },
+  );
 
-      // 09:45 trống hoàn toàn -> cho phép chọn
-      final slot0945 = schedule.morningSlots
-          .firstWhere((s) => s.timeLabel == '09:45');
-      expect(slot0945.isSelectable, isTrue);
+  test(
+    'AnalyticsService tạo mã nội bộ ẩn danh một chiều và chuẩn hóa route không lộ PII',
+    () {
+      const rawUuid = '550e8400-e29b-41d4-a716-446655440000';
+      final analyticsId1 =
+          AnalyticsService.deriveInternalAnalyticsUserId(rawUuid);
+      final analyticsId2 =
+          AnalyticsService.deriveInternalAnalyticsUserId(rawUuid);
+
+      expect(analyticsId1, equals(analyticsId2));
+      expect(analyticsId1.startsWith('bs_usr_'), isTrue);
+      expect(analyticsId1.contains(rawUuid), isFalse);
+
+      expect(
+        AnalyticsService.normalizeRouteForAnalytics(
+          '/booking/shop-123?barberId=b1',
+        ),
+        equals('/booking/:shopId'),
+      );
+      expect(
+        AnalyticsService.normalizeRouteForAnalytics(
+          '/chat/room-999',
+        ),
+        equals('/chat/:roomId'),
+      );
+      expect(
+        AnalyticsService.mapAccountRoleProperty(UserRole.user),
+        equals('customer'),
+      );
+      expect(
+        AnalyticsService.mapAccountRoleProperty(UserRole.barber),
+        equals('barber'),
+      );
+      expect(
+        AnalyticsService.mapAccountRoleProperty(UserRole.manager),
+        equals('manager'),
+      );
     },
   );
 }
-

@@ -520,6 +520,7 @@ class InMemoryDatabase {
         userName: 'Nguyễn Tuấn Anh',
         rating: 5,
         comment: 'Fade siêu mượt, không gian máy lạnh sạch sẽ, đúng giờ!',
+        isSeenByManager: true,
         createdAt: now.subtract(const Duration(days: 2)),
       ),
       ReviewEntity(
@@ -529,6 +530,7 @@ class InMemoryDatabase {
         userName: 'Phạm Gia Huy',
         rating: 5,
         comment: 'Đặt lịch trên app đến là cắt liền không phải đợi.',
+        isSeenByManager: true,
         createdAt: now.subtract(const Duration(days: 5)),
       ),
     ]);

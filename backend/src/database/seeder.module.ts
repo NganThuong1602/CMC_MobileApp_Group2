@@ -807,6 +807,7 @@ export class DatabaseSeederService implements OnModuleInit {
           rating: 5,
           comment:
             'Quán ngay Phố Lụa Vạn Phúc cực dễ tìm, anh em Barber cắt Side Part tỉ mỉ và gội đầu rất êm!',
+          isSeenByManager: true,
         }),
         this.reviewRepo.create({
           shopId: seededShops[1].id,
@@ -814,6 +815,7 @@ export class DatabaseSeederService implements OnModuleInit {
           rating: 5,
           comment:
             'Không gian trên trục Tố Hữu thoáng mát, đặt lịch trước qua BarberSmart đến là được cắt ngay không phải đợi.',
+          isSeenByManager: true,
         }),
       ]);
     }

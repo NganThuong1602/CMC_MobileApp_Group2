@@ -572,6 +572,10 @@ class RemoteApiDataSource {
         .toList();
   }
 
+  Future<void> markAdminShopReportsSeen() async {
+    await apiClient.dio.patch('/shops/admin/reports/mark-seen');
+  }
+
   Future<void> respondBarberInvitation(
     String notificationId,
     bool accept,
@@ -682,6 +686,10 @@ class RemoteApiDataSource {
     );
   }
 
+  Future<void> markShopReviewsSeen(String shopId) async {
+    await apiClient.dio.patch('/shops/$shopId/reviews/mark-seen');
+  }
+
   Future<Map<String, dynamic>> openShopChat(String shopId) async {
     final res = await apiClient.dio.post('/chat/shops/$shopId/open');
     return Map<String, dynamic>.from(res.data as Map);
@@ -748,6 +756,15 @@ class RemoteApiDataSource {
     await apiClient.dio.post(
       '/notifications/fcm-token',
       data: {'token': token, 'platform': platform},
+    );
+  }
+
+  Future<void> unregisterFcmToken({String? token}) async {
+    await apiClient.dio.delete(
+      '/notifications/fcm-token',
+      data: token != null && token.trim().isNotEmpty
+          ? {'token': token.trim()}
+          : null,
     );
   }
 

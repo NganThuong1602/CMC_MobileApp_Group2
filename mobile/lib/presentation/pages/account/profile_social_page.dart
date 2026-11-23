@@ -916,6 +916,8 @@ class _ProfileSocialPageState extends State<ProfileSocialPage> {
                 backgroundImage: post.authorAvatarUrl != null
                     ? NetworkImage(post.authorAvatarUrl!)
                     : null,
+                onBackgroundImageError:
+                    post.authorAvatarUrl != null ? (_, __) {} : null,
                 child: post.authorAvatarUrl == null
                     ? Icon(Icons.person, color: cs.primary)
                     : null,
@@ -1054,6 +1056,7 @@ class _ProfileSocialPageState extends State<ProfileSocialPage> {
 
   /// Bố cục ảnh 2 trên + 3 dưới chuẩn như Ảnh 8 (tối đa 5 ảnh)
   Widget _buildCollageGrid(List<String> urls) {
+    final cs = context.colorScheme;
     if (urls.length == 1) {
       return ClipRRect(
         borderRadius: BorderRadius.circular(12),
@@ -1062,6 +1065,10 @@ class _ProfileSocialPageState extends State<ProfileSocialPage> {
           height: 190,
           width: double.infinity,
           fit: BoxFit.cover,
+          errorBuilder: (_, __, ___) => Container(
+            height: 190,
+            color: cs.surfaceContainerHighest,
+          ),
         ),
       );
     }
@@ -1083,6 +1090,10 @@ class _ProfileSocialPageState extends State<ProfileSocialPage> {
                         u,
                         height: 155,
                         fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) => Container(
+                          height: 155,
+                          color: cs.surfaceContainerHighest,
+                        ),
                       ),
                     ),
                   ),
@@ -1103,6 +1114,10 @@ class _ProfileSocialPageState extends State<ProfileSocialPage> {
                           u,
                           height: 105,
                           fit: BoxFit.cover,
+                          errorBuilder: (_, __, ___) => Container(
+                            height: 105,
+                            color: cs.surfaceContainerHighest,
+                          ),
                         ),
                       ),
                     ),

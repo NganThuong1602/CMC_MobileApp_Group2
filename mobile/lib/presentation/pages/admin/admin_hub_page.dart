@@ -117,14 +117,24 @@ class _AdminHubPageState extends State<AdminHubPage> {
     );
   }
 
-  void _openReportsScreen() {
-    Navigator.of(context).push(
+  Future<void> _openReportsScreen() async {
+    setState(() {
+      _reports = _reports
+          .map((r) => r.copyWith(isSeenByAdmin: true))
+          .toList();
+    });
+    await sl<ShopRepository>().markAdminShopReportsSeen();
+    if (!mounted) return;
+    await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => _AdminShopReportsScreen(
           onChanged: _loadAdminData,
         ),
       ),
     );
+    if (mounted) {
+      _loadAdminData();
+    }
   }
 
   @override
@@ -296,7 +306,9 @@ class _AdminHubPageState extends State<AdminHubPage> {
                             subtitle: _reports.isEmpty
                                 ? 'Hiện chưa có báo cáo nào từ người dùng'
                                 : 'Có ${_reports.length} báo cáo từ người dùng về các quán',
-                            badgeCount: _reports.length,
+                            redBadgeCount: _reports
+                                .where((r) => !r.isSeenByAdmin)
+                                .length,
                             onTap: _openReportsScreen,
                           ),
                         ],
@@ -316,6 +328,7 @@ class _AdminHubPageState extends State<AdminHubPage> {
     required String subtitle,
     required VoidCallback onTap,
     int badgeCount = 0,
+    int redBadgeCount = 0,
   }) {
     final cs = context.colorScheme;
     final tt = context.appTextStyles;
@@ -361,7 +374,28 @@ class _AdminHubPageState extends State<AdminHubPage> {
                   ],
                 ),
               ),
-              if (badgeCount > 0)
+              if (redBadgeCount > 0)
+                Container(
+                  margin: const EdgeInsets.only(right: 8),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 7,
+                    vertical: 2,
+                  ),
+                  constraints: const BoxConstraints(
+                    minWidth: 22,
+                    minHeight: 22,
+                  ),
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: cs.error,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    redBadgeCount > 99 ? '99+' : '$redBadgeCount',
+                    style: tt.badgeOnPrimary,
+                  ),
+                )
+              else if (badgeCount > 0)
                 Container(
                   margin: const EdgeInsets.only(right: 8),
                   padding: const EdgeInsets.symmetric(

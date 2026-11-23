@@ -136,5 +136,7 @@ abstract class ShopRepository {
   });
 
   Future<Result<List<ShopReportEntity>>> getAdminShopReports();
+
+  Future<Result<void>> markAdminShopReportsSeen();
 }
 

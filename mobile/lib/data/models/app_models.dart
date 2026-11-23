@@ -518,6 +518,7 @@ class ReviewModel extends ReviewEntity {
     super.userAvatarUrl,
     required super.rating,
     required super.comment,
+    super.isSeenByManager,
     required super.createdAt,
   });
 
@@ -549,6 +550,7 @@ class ReviewModel extends ReviewEntity {
           : AppConstants.defaultAvatarUrl,
       rating: (json['rating'] as num?)?.toInt() ?? 5,
       comment: (json['comment'] ?? '').toString(),
+      isSeenByManager: json['isSeenByManager'] as bool? ?? false,
       createdAt:
           DateTime.tryParse((json['createdAt'] ?? '').toString()) ??
           DateTime.now(),
@@ -650,6 +652,7 @@ class ShopReportModel extends ShopReportEntity {
     super.reporterEmail,
     super.reporterPhone,
     required super.reason,
+    super.isSeenByAdmin,
     required super.createdAt,
   });
 
@@ -664,6 +667,7 @@ class ShopReportModel extends ShopReportEntity {
       reporterEmail: (json['reporterEmail'] ?? '').toString(),
       reporterPhone: (json['reporterPhone'] ?? '').toString(),
       reason: (json['reason'] ?? '').toString(),
+      isSeenByAdmin: json['isSeenByAdmin'] as bool? ?? false,
       createdAt:
           DateTime.tryParse((json['createdAt'] ?? '').toString()) ??
           DateTime.now(),

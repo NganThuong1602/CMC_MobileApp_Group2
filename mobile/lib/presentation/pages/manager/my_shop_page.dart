@@ -25,6 +25,7 @@ import '../../widgets/image_picker_widgets.dart';
 ///   4. `Tư vấn khách hàng` (Chat trực tiếp giữa Chủ quán và Khách hàng, nhận thông báo thật)
 ///   5. `Doanh thu và lương` (Chỉ cộng doanh thu & 10% hoa hồng từ lịch COMPLETED)
 class MyShopPage extends StatefulWidget {
+  final bool isActiveTab;
   final bool openCustomerConsult;
   final bool openManageServices;
   final String? initialChatRoomId;
@@ -33,6 +34,7 @@ class MyShopPage extends StatefulWidget {
 
   const MyShopPage({
     super.key,
+    this.isActiveTab = false,
     this.openCustomerConsult = false,
     this.openManageServices = false,
     this.initialChatRoomId,
@@ -48,6 +50,7 @@ class _MyShopPageState extends State<MyShopPage> {
   static final Set<String> _autoOpenedEmptyServiceShopIds = <String>{};
 
   ShopEntity? _shop;
+  int _unseenReviewCount = 0;
   bool _loading = true;
   String? _lastHandledConsultToken;
   String? _lastHandledServicesToken;
@@ -61,6 +64,9 @@ class _MyShopPageState extends State<MyShopPage> {
   @override
   void didUpdateWidget(covariant MyShopPage oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.isActiveTab && !oldWidget.isActiveTab) {
+      _loadShop();
+    }
     if (widget.openCustomerConsult &&
         _shop != null &&
         widget.navigationToken != _lastHandledConsultToken) {
@@ -90,10 +96,18 @@ class _MyShopPageState extends State<MyShopPage> {
     final user = context.read<AuthCubit>().state.user;
     if (user == null) return;
     final res = await sl<ShopRepository>().getShopByOwnerId(user.id);
+    final loadedShop = res.data;
+    int unseenReviews = 0;
+    if (loadedShop != null) {
+      final revRes =
+          await sl<SocialRepository>().getShopReviews(loadedShop.id);
+      final reviews = revRes.data ?? const <ReviewEntity>[];
+      unseenReviews = reviews.where((r) => !r.isSeenByManager).length;
+    }
     if (mounted) {
-      final loadedShop = res.data;
       setState(() {
         _shop = loadedShop;
+        _unseenReviewCount = unseenReviews;
         _loading = false;
       });
       if (widget.openCustomerConsult &&
@@ -203,12 +217,18 @@ class _MyShopPageState extends State<MyShopPage> {
     );
   }
 
-  void _openShopReviewsScreen(ShopEntity shop) {
-    Navigator.of(context).push(
+  Future<void> _openShopReviewsScreen(ShopEntity shop) async {
+    setState(() => _unseenReviewCount = 0);
+    await sl<SocialRepository>().markShopReviewsSeen(shop.id);
+    if (!mounted) return;
+    await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => _ManagerShopReviewsScreen(shop: shop),
       ),
     );
+    if (mounted) {
+      _loadShop();
+    }
   }
 
   @override
@@ -399,6 +419,7 @@ class _MyShopPageState extends State<MyShopPage> {
                               context: context,
                               icon: Icons.star_outline_rounded,
                               title: 'Xem đánh giá',
+                              redBadgeCount: _unseenReviewCount,
                               onTap: () => _openShopReviewsScreen(_shop!),
                             ),
                           ],
@@ -415,6 +436,7 @@ class _MyShopPageState extends State<MyShopPage> {
     required IconData icon,
     required String title,
     required VoidCallback onTap,
+    int redBadgeCount = 0,
   }) {
     final cs = context.colorScheme;
     final tt = context.appTextStyles;
@@ -450,6 +472,27 @@ class _MyShopPageState extends State<MyShopPage> {
                   style: tt.cardTitle,
                 ),
               ),
+              if (redBadgeCount > 0)
+                Container(
+                  margin: const EdgeInsets.only(right: 8),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 7,
+                    vertical: 2,
+                  ),
+                  constraints: const BoxConstraints(
+                    minWidth: 22,
+                    minHeight: 22,
+                  ),
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: cs.error,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    redBadgeCount > 99 ? '99+' : '$redBadgeCount',
+                    style: tt.badgeOnPrimary,
+                  ),
+                ),
               Icon(
                 Icons.chevron_right_rounded,
                 color: cs.onSurfaceVariant,
@@ -1395,33 +1438,37 @@ class _ManagerChatListScreenState extends State<_ManagerChatListScreen> {
                         : 'Chưa có tin nhắn';
                     return Container(
                       decoration: BoxDecoration(
-                        color: cs.surface,
                         borderRadius: BorderRadius.circular(14),
                         boxShadow: appColors.cardShadow,
                       ),
-                      child: ListTile(
-                        onTap: () async {
-                          await context.push('/chat/${room.id}');
-                          if (mounted) _load();
-                        },
-                        leading: CircleAvatar(
-                          backgroundColor: cs.primaryContainer,
-                          child: Icon(
-                            Icons.forum_outlined,
-                            color: cs.primary,
+                      child: Material(
+                        color: cs.surface,
+                        borderRadius: BorderRadius.circular(14),
+                        clipBehavior: Clip.antiAlias,
+                        child: ListTile(
+                          onTap: () async {
+                            await context.push('/chat/${room.id}');
+                            if (mounted) _load();
+                          },
+                          leading: CircleAvatar(
+                            backgroundColor: cs.primaryContainer,
+                            child: Icon(
+                              Icons.forum_outlined,
+                              color: cs.primary,
+                            ),
                           ),
+                          title: Text(
+                            'Khách hàng: ${room.customerName}',
+                            style: tt.bodyStrong,
+                          ),
+                          subtitle: Text(
+                            lastMsg,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: tt.bodySmallMuted,
+                          ),
+                          trailing: const Icon(Icons.chevron_right_rounded),
                         ),
-                        title: Text(
-                          'Khách hàng: ${room.customerName}',
-                          style: tt.bodyStrong,
-                        ),
-                        subtitle: Text(
-                          lastMsg,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: tt.bodySmallMuted,
-                        ),
-                        trailing: const Icon(Icons.chevron_right_rounded),
                       ),
                     );
                   },

@@ -74,6 +74,7 @@ class ReviewEntity extends Equatable {
   final String? userAvatarUrl;
   final int rating;
   final String comment;
+  final bool isSeenByManager;
   final DateTime createdAt;
 
   const ReviewEntity({
@@ -84,11 +85,36 @@ class ReviewEntity extends Equatable {
     this.userAvatarUrl,
     required this.rating,
     required this.comment,
+    this.isSeenByManager = false,
     required this.createdAt,
   });
 
+  ReviewEntity copyWith({
+    bool? isSeenByManager,
+  }) {
+    return ReviewEntity(
+      id: id,
+      shopId: shopId,
+      userId: userId,
+      userName: userName,
+      userAvatarUrl: userAvatarUrl,
+      rating: rating,
+      comment: comment,
+      isSeenByManager: isSeenByManager ?? this.isSeenByManager,
+      createdAt: createdAt,
+    );
+  }
+
   @override
-  List<Object?> get props => [id, shopId, userId, rating, comment, createdAt];
+  List<Object?> get props => [
+        id,
+        shopId,
+        userId,
+        rating,
+        comment,
+        isSeenByManager,
+        createdAt,
+      ];
 }
 
 class ChatMessageEntity extends Equatable {
