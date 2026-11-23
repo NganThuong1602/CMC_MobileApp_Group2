@@ -90,19 +90,22 @@ class AppRouter {
             final tabParam = int.tryParse(
               state.uri.queryParameters['tab'] ?? '',
             );
-            final openConsult =
-                state.uri.queryParameters['openConsult'] == '1';
+            final openConsult = state.uri.queryParameters['openConsult'] == '1';
             final openServices =
                 state.uri.queryParameters['openServices'] == '1';
             final roomId = state.uri.queryParameters['roomId'];
             final customerHint = state.uri.queryParameters['customerHint'];
             final requestToken = state.uri.queryParameters['ts'];
+            final scheduleDate = state.uri.queryParameters['scheduleDate'];
+            final bookingId = state.uri.queryParameters['bookingId'];
             return MainShellPage(
               requestedTabIndex: tabParam,
               openCustomerConsult: openConsult,
               openManageServices: openServices,
               initialChatRoomId: roomId,
               initialCustomerHint: customerHint,
+              initialScheduleDate: scheduleDate,
+              initialBookingId: bookingId,
               navigationToken: requestToken,
             );
           },
@@ -134,7 +137,11 @@ class AppRouter {
               path: 'profile-social',
               builder: (context, state) {
                 final targetUserId = state.uri.queryParameters['userId'];
-                return ProfileSocialPage(targetUserId: targetUserId);
+                final targetPostId = state.uri.queryParameters['postId'];
+                return ProfileSocialPage(
+                  targetUserId: targetUserId,
+                  targetPostId: targetPostId,
+                );
               },
             ),
             GoRoute(

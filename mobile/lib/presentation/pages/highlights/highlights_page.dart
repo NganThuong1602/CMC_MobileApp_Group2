@@ -29,6 +29,7 @@ class HighlightsPage extends StatefulWidget {
 
 class _HighlightsPageState extends State<HighlightsPage> {
   List<PostEntity> _posts = [];
+  final Set<String> _likingPostIds = {};
   bool _loading = true;
 
   @override
@@ -53,6 +54,93 @@ class _HighlightsPageState extends State<HighlightsPage> {
       _loadForumPosts(),
       context.read<ShopDiscoveryCubit>().loadAll(userId: userId),
     ]);
+  }
+
+  Future<void> _togglePostLike(PostEntity post, String userId) async {
+    if (_likingPostIds.contains(post.id)) return;
+    setState(() => _likingPostIds.add(post.id));
+    final result = await sl<SocialRepository>().togglePostLike(
+      postId: post.id,
+      userId: userId,
+    );
+    if (!mounted) return;
+    setState(() => _likingPostIds.remove(post.id));
+    result.fold(
+      onFailure: (failure) => ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(failure.message)),
+      ),
+      onSuccess: (updated) {
+        final index = _posts.indexWhere((item) => item.id == updated.id);
+        if (index != -1) setState(() => _posts[index] = updated);
+      },
+    );
+  }
+
+  Widget _buildLikeButton(PostEntity post, String userId) {
+    final cs = context.colorScheme;
+    final tt = context.appTextStyles;
+    final liked = post.isLikedByCurrentUser;
+    return InkWell(
+      borderRadius: BorderRadius.circular(10),
+      onTap: _likingPostIds.contains(post.id)
+          ? null
+          : () => _togglePostLike(post, userId),
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+        decoration: BoxDecoration(
+          color: cs.surfaceContainer,
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              liked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+              size: 17,
+              color: liked ? cs.error : cs.onSurface,
+            ),
+            const SizedBox(width: 6),
+            Text('Thích (${post.likesCount})', style: tt.bodySmallStrong),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCommentButton(PostEntity post, UserEntity user) {
+    final cs = context.colorScheme;
+    final tt = context.appTextStyles;
+    return InkWell(
+      borderRadius: BorderRadius.circular(10),
+      onTap: () => _showCommentsSheet(post, user),
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+        decoration: BoxDecoration(
+          color: cs.surfaceContainer,
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(Icons.chat_bubble_outline_rounded,
+                size: 17, color: cs.onSurface),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(
+                post.comments.isEmpty
+                    ? 'Bình luận'
+                    : 'Bình luận (${post.comments.length})',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: tt.bodySmallStrong,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   void _showCommentsSheet(PostEntity post, UserEntity currentUser) {
@@ -140,8 +228,8 @@ class _HighlightsPageState extends State<HighlightsPage> {
                         : () async {
                             if (cmtCtrl.text.trim().isEmpty) {
                               setModalState(
-                                () =>
-                                    cmtError = 'Vui lòng nhập nội dung bình luận',
+                                () => cmtError =
+                                    'Vui lòng nhập nội dung bình luận',
                               );
                               return;
                             }
@@ -377,34 +465,16 @@ class _HighlightsPageState extends State<HighlightsPage> {
           ],
           if (currentUser != null) ...[
             const SizedBox(height: 12),
-            InkWell(
-              borderRadius: BorderRadius.circular(10),
-              onTap: () => _showCommentsSheet(post, currentUser),
-              child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-                decoration: BoxDecoration(
-                  color: cs.surfaceContainer,
-                  borderRadius: BorderRadius.circular(10),
+            Row(
+              children: [
+                Expanded(
+                  child: _buildLikeButton(post, currentUser.id),
                 ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.chat_bubble_outline_rounded,
-                      size: 16,
-                      color: cs.onSurface,
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      post.comments.isEmpty
-                          ? 'Bình luận'
-                          : 'Bình luận (${post.comments.length})',
-                      style: tt.bodySmallStrong,
-                    ),
-                  ],
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _buildCommentButton(post, currentUser),
                 ),
-              ),
+              ],
             ),
           ],
         ],

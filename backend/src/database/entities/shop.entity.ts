@@ -106,6 +106,12 @@ export class ShopEntity {
   @Column({ name: 'business_license_url', type: 'text', nullable: true })
   businessLicenseUrl?: string;
 
+  @Column({ name: 'is_rejected', default: false })
+  isRejected!: boolean;
+
+  @Column({ name: 'rejection_reason', type: 'text', nullable: true })
+  rejectionReason?: string | null;
+
   @OneToMany(() => BarberEntity, (barber) => barber.shop)
   barbers?: BarberEntity[];
 

@@ -99,8 +99,7 @@ class _MyShopPageState extends State<MyShopPage> {
     final loadedShop = res.data;
     int unseenReviews = 0;
     if (loadedShop != null) {
-      final revRes =
-          await sl<SocialRepository>().getShopReviews(loadedShop.id);
+      final revRes = await sl<SocialRepository>().getShopReviews(loadedShop.id);
       final reviews = revRes.data ?? const <ReviewEntity>[];
       unseenReviews = reviews.where((r) => !r.isSeenByManager).length;
     }
@@ -247,9 +246,7 @@ class _MyShopPageState extends State<MyShopPage> {
               onNotificationTap: () async {
                 await context.push('/notifications');
                 if (context.mounted) {
-                  context
-                      .read<ShopDiscoveryCubit>()
-                      .loadAll(userId: user?.id);
+                  context.read<ShopDiscoveryCubit>().loadAll(userId: user?.id);
                 }
               },
               onProfileSocialTap: () => context.push('/profile-social'),
@@ -365,8 +362,8 @@ class _MyShopPageState extends State<MyShopPage> {
                                   color: appColors.warningContainer,
                                   borderRadius: BorderRadius.circular(14),
                                   border: Border.all(
-                                    color:
-                                        appColors.warning.withValues(alpha: 0.5),
+                                    color: appColors.warning
+                                        .withValues(alpha: 0.5),
                                   ),
                                 ),
                                 child: Row(
@@ -559,9 +556,8 @@ class _ManageShopInfoScreenState extends State<_ManageShopInfoScreen> {
       _nameError = name.isEmpty ? 'Tên quán không được để trống' : null;
       _addrError = addr.isEmpty ? 'Địa chỉ quán không được để trống' : null;
       _phoneError = AppFormatters.validateVietnamPhone(phone);
-      _openError = !timeRegex.hasMatch(open)
-          ? 'Giờ mở cửa không hợp lệ (HH:mm)'
-          : null;
+      _openError =
+          !timeRegex.hasMatch(open) ? 'Giờ mở cửa không hợp lệ (HH:mm)' : null;
       _closeError = !timeRegex.hasMatch(close)
           ? 'Giờ đóng cửa không hợp lệ (HH:mm)'
           : null;
@@ -935,9 +931,8 @@ class _ManageShopServicesScreenState extends State<_ManageShopServicesScreen> {
                 final parsedDur = int.tryParse(durCtrl.text.trim());
 
                 setModalState(() {
-                  nameError = cleanName.isEmpty
-                      ? 'Vui lòng nhập tên dịch vụ'
-                      : null;
+                  nameError =
+                      cleanName.isEmpty ? 'Vui lòng nhập tên dịch vụ' : null;
                   priceError = (parsedPrice == null || parsedPrice <= 0)
                       ? 'Giá dịch vụ phải là số nguyên lớn hơn 0'
                       : null;
@@ -1298,6 +1293,21 @@ class _ManageBarbersScreenState extends State<_ManageBarbersScreen> {
                           b.fullName,
                           style: tt.bodyStrong,
                         ),
+                        if (b.hasRating)
+                          Row(
+                            children: [
+                              Icon(
+                                Icons.star_rounded,
+                                size: 15,
+                                color: context.appColors.starRating,
+                              ),
+                              const SizedBox(width: 3),
+                              Text(
+                                '${b.rating.toStringAsFixed(1)} · ${b.ratingCount} đánh giá',
+                                style: tt.captionMuted,
+                              ),
+                            ],
+                          ),
                         if (b.email.isNotEmpty || b.phone.isNotEmpty)
                           Text(
                             b.email.isNotEmpty && b.phone.isNotEmpty
@@ -1509,6 +1519,82 @@ class _ManagerShopReviewsScreenState extends State<_ManagerShopReviewsScreen> {
     });
   }
 
+  void _showReportReviewDialog(ReviewEntity r) {
+    final reasonCtrl = TextEditingController();
+    String? reasonError;
+
+    showDialog<void>(
+      context: context,
+      builder: (dCtx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('Báo cáo đánh giá vi phạm'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Nhập lý do báo cáo đánh giá của "${r.userName}":',
+                style: Theme.of(ctx).textTheme.bodyMedium,
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: reasonCtrl,
+                maxLines: 3,
+                decoration: InputDecoration(
+                  hintText: 'Nội dung phản cảm, sai sự thật, xúc phạm quán...',
+                  errorText: reasonError,
+                  border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12)),
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dCtx),
+              child: const Text('Hủy'),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Theme.of(ctx).colorScheme.error,
+                foregroundColor: Theme.of(ctx).colorScheme.onError,
+              ),
+              onPressed: () async {
+                final reason = reasonCtrl.text.trim();
+                if (reason.isEmpty) {
+                  setDialogState(() => reasonError = 'Vui lòng nhập lý do');
+                  return;
+                }
+                Navigator.pop(dCtx);
+                final res = await sl<ShopRepository>().reportReview(
+                  reviewId: r.id,
+                  reason: reason,
+                );
+                if (mounted) {
+                  res.fold(
+                    onFailure: (f) =>
+                        ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                          content: Text(f.message),
+                          backgroundColor: Theme.of(context).colorScheme.error),
+                    ),
+                    onSuccess: (_) =>
+                        ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                          content: Text(
+                              'Đã gửi báo cáo đánh giá tới Admin hệ thống')),
+                    ),
+                  );
+                }
+              },
+              child: const Text('Gửi báo cáo'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = context.colorScheme;
@@ -1599,6 +1685,34 @@ class _ManagerShopReviewsScreenState extends State<_ManagerShopReviewsScreen> {
                                         color: appColors.starRating,
                                       ),
                                     ),
+                                  ),
+                                  const SizedBox(width: 4),
+                                  PopupMenuButton<String>(
+                                    padding: EdgeInsets.zero,
+                                    constraints: const BoxConstraints(),
+                                    icon: Icon(
+                                      Icons.more_vert_rounded,
+                                      size: 18,
+                                      color: cs.onSurfaceVariant,
+                                    ),
+                                    onSelected: (val) {
+                                      if (val == 'report') {
+                                        _showReportReviewDialog(r);
+                                      }
+                                    },
+                                    itemBuilder: (ctx) => [
+                                      const PopupMenuItem(
+                                        value: 'report',
+                                        child: Row(
+                                          children: [
+                                            Icon(Icons.flag_outlined,
+                                                size: 18, color: Colors.red),
+                                            SizedBox(width: 8),
+                                            Text('Báo cáo đánh giá'),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ],
                               ),

@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import {
+  BannerEntity,
   BarberEntity,
   BookingEntity,
   ChatMessageEntity,
@@ -11,8 +12,10 @@ import {
   NotificationEntity,
   OtpVerificationEntity,
   PostCommentEntity,
+  PostLikeEntity,
   PostEntity,
   ReviewEntity,
+  ReviewReportEntity,
   ServiceEntity,
   ShopEntity,
   ShopReportEntity,
@@ -21,6 +24,7 @@ import {
 } from './database/entities';
 import { DatabaseSeederModule } from './database/seeder.module';
 import { AuthModule } from './modules/auth/auth.module';
+import { BannersModule } from './modules/banners/banners.module';
 import { BarbersModule } from './modules/barbers/barbers.module';
 import { BookingsModule } from './modules/bookings/bookings.module';
 import { CommunityModule } from './modules/community/community.module';
@@ -55,12 +59,15 @@ import { UploadModule } from './modules/upload/upload.module';
           TransactionEntity,
           PostEntity,
           PostCommentEntity,
+          PostLikeEntity,
           ReviewEntity,
           ChatRoomEntity,
           ChatMessageEntity,
           NotificationEntity,
           DiscountCodeEntity,
           ShopReportEntity,
+          ReviewReportEntity,
+          BannerEntity,
         ],
         synchronize: config.get<string>('DB_SYNCHRONIZE', 'true') === 'true',
         ssl:
@@ -76,6 +83,7 @@ import { UploadModule } from './modules/upload/upload.module';
     AuthModule,
     ShopsModule,
     DiscountsModule,
+    BannersModule,
     BarbersModule,
     BookingsModule,
     PaymentsModule,

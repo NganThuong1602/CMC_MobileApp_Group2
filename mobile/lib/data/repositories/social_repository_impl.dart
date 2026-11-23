@@ -79,7 +79,8 @@ class SocialRepositoryImpl implements SocialRepository {
       String? shopId = p.authorShopId;
       String? shopName = p.authorShopName;
       if (p.authorRole == UserRole.manager) {
-        final ownedShop = db.shops.where((s) => s.ownerId == p.authorId).firstOrNull;
+        final ownedShop =
+            db.shops.where((s) => s.ownerId == p.authorId).firstOrNull;
         shopId ??= ownedShop?.id;
         shopName ??= ownedShop?.name;
       } else if (p.authorRole == UserRole.barber) {
@@ -106,6 +107,8 @@ class SocialRepositoryImpl implements SocialRepository {
         content: p.content,
         imageUrls: p.imageUrls,
         comments: p.comments,
+        likesCount: p.likesCount,
+        isLikedByCurrentUser: p.isLikedByCurrentUser,
         createdAt: p.createdAt,
       );
     }).toList()
@@ -272,6 +275,8 @@ class SocialRepositoryImpl implements SocialRepository {
       content: content.trim(),
       imageUrls: cleanUrls,
       comments: oldPost.comments,
+      likesCount: oldPost.likesCount,
+      isLikedByCurrentUser: oldPost.isLikedByCurrentUser,
       createdAt: oldPost.createdAt,
     );
     db.posts[pIdx] = updated;
@@ -303,6 +308,44 @@ class SocialRepositoryImpl implements SocialRepository {
     }
     db.posts.removeWhere((p) => p.id == postId);
     return Result.success(null);
+  }
+
+  @override
+  Future<Result<PostEntity>> togglePostLike({
+    required String postId,
+    required String userId,
+  }) async {
+    try {
+      final updated = await remote.togglePostLike(postId);
+      final index = db.posts.indexWhere((post) => post.id == postId);
+      if (index == -1) {
+        db.posts.add(updated);
+      } else {
+        db.posts[index] = updated;
+      }
+      return Result.success(updated);
+    } on DioException catch (e) {
+      if (e.response != null) {
+        return Result.failure(
+          ValidationFailure(
+              _extractDioError(e, 'KhÃ´ng thá»ƒ thÃ­ch bÃ i viáº¿t')),
+        );
+      }
+    } catch (_) {}
+
+    final index = db.posts.indexWhere((post) => post.id == postId);
+    if (index == -1) {
+      return Result.failure(
+        const ValidationFailure('KhÃ´ng tÃ¬m tháº¥y bÃ i viáº¿t'),
+      );
+    }
+    final post = db.posts[index];
+    final updated = post.copyWith(
+      likesCount: post.likesCount + (post.isLikedByCurrentUser ? -1 : 1),
+      isLikedByCurrentUser: !post.isLikedByCurrentUser,
+    );
+    db.posts[index] = updated;
+    return Result.success(updated);
   }
 
   @override
@@ -355,6 +398,8 @@ class SocialRepositoryImpl implements SocialRepository {
       content: post.content,
       imageUrls: post.imageUrls,
       comments: [...post.comments, comment],
+      likesCount: post.likesCount,
+      isLikedByCurrentUser: post.isLikedByCurrentUser,
       createdAt: post.createdAt,
     );
     return Result.success(comment);
@@ -409,8 +454,8 @@ class SocialRepositoryImpl implements SocialRepository {
     db.reviews.insert(0, rev);
 
     final shopReviews = db.reviews.where((r) => r.shopId == shopId).toList();
-    final avg = shopReviews.fold<int>(0, (s, r) => s + r.rating) /
-        shopReviews.length;
+    final avg =
+        shopReviews.fold<int>(0, (s, r) => s + r.rating) / shopReviews.length;
     db.shops[sIdx] = db.shops[sIdx].copyWith(
       rating: double.parse(avg.toStringAsFixed(1)),
       reviewCount: shopReviews.length,
@@ -522,8 +567,7 @@ class SocialRepositoryImpl implements SocialRepository {
           shopId: (m['shopId'] ?? shopId).toString(),
           shopName: (m['shop']?['name'] ?? 'Barber Shop').toString(),
           customerId: (m['customerId'] ?? '').toString(),
-          customerName:
-              (m['customer']?['fullName'] ?? 'Khách hàng').toString(),
+          customerName: (m['customer']?['fullName'] ?? 'Khách hàng').toString(),
           messages: msgs,
         );
         db.chatRooms.removeWhere((x) => x.id == r.id);
@@ -564,8 +608,7 @@ class SocialRepositoryImpl implements SocialRepository {
           shopId: (m['shopId'] ?? shopId).toString(),
           shopName: (m['shop']?['name'] ?? 'Barber Shop').toString(),
           customerId: (m['customerId'] ?? '').toString(),
-          customerName:
-              (m['customer']?['fullName'] ?? 'Khách hàng').toString(),
+          customerName: (m['customer']?['fullName'] ?? 'Khách hàng').toString(),
           messages: msgs,
         );
         db.chatRooms.removeWhere((x) => x.id == r.id);
@@ -700,8 +743,7 @@ class SocialRepositoryImpl implements SocialRepository {
       return Result.success(remoteNotifs);
     } catch (_) {}
 
-    final list =
-        db.notifications.where((n) => n.userId == userId).toList();
+    final list = db.notifications.where((n) => n.userId == userId).toList();
     list.sort((a, b) => b.createdAt.compareTo(a.createdAt));
     return Result.success(list);
   }
@@ -714,6 +756,19 @@ class SocialRepositoryImpl implements SocialRepository {
     final idx = db.notifications.indexWhere((n) => n.id == notificationId);
     if (idx != -1) {
       db.notifications[idx] = db.notifications[idx].copyWith(isRead: true);
+    }
+    return Result.success(null);
+  }
+
+  @override
+  Future<Result<void>> markAllNotificationsRead(String userId) async {
+    try {
+      await remote.markAllNotificationsRead();
+    } catch (_) {}
+    for (int i = 0; i < db.notifications.length; i++) {
+      if (db.notifications[i].userId == userId) {
+        db.notifications[i] = db.notifications[i].copyWith(isRead: true);
+      }
     }
     return Result.success(null);
   }

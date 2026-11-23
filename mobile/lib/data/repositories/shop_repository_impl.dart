@@ -6,9 +6,11 @@ import '../../core/error/failures.dart';
 import '../../core/network/socket_service.dart';
 import '../../core/services/analytics_service.dart';
 import '../../core/utils/result.dart';
+import '../../domain/entities/banner_entity.dart';
 import '../../domain/entities/barber_entity.dart';
 import '../../domain/entities/finance_entities.dart';
 import '../../domain/entities/payment_transaction_entity.dart';
+import '../../domain/entities/review_report_entity.dart';
 import '../../domain/entities/service_entity.dart';
 import '../../domain/entities/shop_entity.dart';
 import '../../domain/entities/social_entities.dart';
@@ -1351,6 +1353,11 @@ class ShopRepositoryImpl implements ShopRepository {
     String? reason,
   }) async {
     final cleanReason = reason?.trim() ?? '';
+    if (cleanReason.isEmpty) {
+      return Result.failure(
+        const ValidationFailure('Vui lòng nhập ghi chú lý do xoá quán'),
+      );
+    }
     try {
       await remote.deleteShopByAdmin(shopId, reason: cleanReason);
       db.shops.removeWhere((s) => s.id == shopId);
@@ -1366,6 +1373,7 @@ class ShopRepositoryImpl implements ShopRepository {
     final sIdx = db.shops.indexWhere((s) => s.id == shopId);
     if (sIdx != -1) {
       final removed = db.shops.removeAt(sIdx);
+      final wasActive = removed.isActive;
       _paidCreditByUserId.remove(removed.ownerId);
       final uIdx = db.users.indexWhere((u) => u.id == removed.ownerId);
       if (uIdx != -1 && db.users[uIdx].role == UserRole.manager) {
@@ -1379,16 +1387,17 @@ class ShopRepositoryImpl implements ShopRepository {
         AppNotificationEntity(
           id: 'notif_del_${DateTime.now().millisecondsSinceEpoch}',
           userId: removed.ownerId,
-          title: removed.isActive
+          title: wasActive
               ? 'Quán "${removed.name}" đã bị xoá khỏi hệ thống'
               : 'Yêu cầu mở quán "${removed.name}" đã bị từ chối',
-          body: removed.isActive
-              ? 'Admin hệ thống đã gỡ quán "${removed.name}".'
+          body: wasActive
+              ? 'Quán của bạn đã bị xoá do: $cleanReason.'
               : rejectBody,
           type: NotificationType.shopApproval,
           payload: {
             'shopId': removed.id,
             'approved': false,
+            'shopDeleted': wasActive,
             if (cleanReason.isNotEmpty) 'rejectionReason': cleanReason,
           },
           createdAt: DateTime.now(),
@@ -1468,6 +1477,249 @@ class ShopRepositoryImpl implements ShopRepository {
             _offlineShopReports[i].copyWith(isSeenByAdmin: true);
       }
     }
+    return Result.success(null);
+  }
+
+  static final List<BannerEntity> _offlineBanners = [];
+  static final List<ReviewReportEntity> _offlineReviewReports = [];
+
+  @override
+  Future<Result<List<BannerEntity>>> getActiveBanners() async {
+    try {
+      final list = await remote.getActiveBanners();
+      _offlineBanners
+        ..clear()
+        ..addAll(list);
+      return Result.success(list);
+    } catch (_) {}
+    return Result.success(_offlineBanners.where((b) => b.isActive).toList());
+  }
+
+  @override
+  Future<Result<List<BannerEntity>>> getAdminBanners() async {
+    try {
+      final list = await remote.getAdminBanners();
+      _offlineBanners
+        ..clear()
+        ..addAll(list);
+      return Result.success(list);
+    } catch (_) {}
+    return Result.success(List.unmodifiable(_offlineBanners));
+  }
+
+  @override
+  Future<Result<BannerEntity>> createBanner({
+    required BannerType type,
+    String? title,
+    String? imageUrl,
+    String? shopId,
+    String? discountCodeId,
+    int? displayOrder,
+  }) async {
+    try {
+      final created = await remote.createBanner(
+        type: type.toApi(),
+        title: title,
+        imageUrl: imageUrl,
+        shopId: shopId,
+        discountCodeId: discountCodeId,
+        displayOrder: displayOrder,
+      );
+      _offlineBanners.insert(0, created);
+      return Result.success(created);
+    } on DioException catch (e) {
+      if (e.response != null) {
+        return Result.failure(
+          ValidationFailure(_extractDioError(e, 'Không thể tạo banner')),
+        );
+      }
+    } catch (_) {}
+
+    final created = BannerEntity(
+      id: 'bn_${DateTime.now().millisecondsSinceEpoch}',
+      title: title ?? 'Banner',
+      type: type,
+      imageUrl: imageUrl ?? '',
+      shopId: shopId,
+      discountCodeId: discountCodeId,
+      isActive: true,
+      displayOrder: displayOrder ?? 0,
+      createdAt: DateTime.now(),
+    );
+    _offlineBanners.insert(0, created);
+    return Result.success(created);
+  }
+
+  @override
+  Future<Result<BannerEntity>> updateBanner({
+    required String id,
+    String? title,
+    String? imageUrl,
+    String? shopId,
+    String? discountCodeId,
+  }) async {
+    try {
+      final updated = await remote.updateBanner(
+        id: id,
+        title: title,
+        imageUrl: imageUrl,
+        shopId: shopId,
+        discountCodeId: discountCodeId,
+      );
+      final idx = _offlineBanners.indexWhere((b) => b.id == id);
+      if (idx != -1) _offlineBanners[idx] = updated;
+      return Result.success(updated);
+    } on DioException catch (e) {
+      if (e.response != null) {
+        return Result.failure(
+          ValidationFailure(_extractDioError(e, 'Không thể chỉnh sửa banner')),
+        );
+      }
+    } catch (_) {}
+
+    final idx = _offlineBanners.indexWhere((b) => b.id == id);
+    if (idx == -1) {
+      return Result.failure(const ValidationFailure('Không tìm thấy banner'));
+    }
+    final old = _offlineBanners[idx];
+    final discount = _offlineDiscountCodes
+        .where((d) => d.id == (discountCodeId ?? old.discountCodeId))
+        .firstOrNull;
+    final updated = BannerEntity(
+      id: old.id,
+      title: title?.trim().isNotEmpty == true ? title!.trim() : old.title,
+      type: old.type,
+      imageUrl: old.type == BannerType.discount
+          ? ''
+          : (imageUrl ?? old.imageUrl),
+      shopId: shopId ?? old.shopId,
+      shopName: old.shopName,
+      shopAddress: old.shopAddress,
+      discountCodeId: discountCodeId ?? old.discountCodeId,
+      discountCode: discount?.code ?? old.discountCode,
+      discountPercent: discount?.discountPercent ?? old.discountPercent,
+      discountName: discount?.name ?? old.discountName,
+      discountStartAt: discount?.startAt ?? old.discountStartAt,
+      discountEndAt: discount?.endAt ?? old.discountEndAt,
+      isActive: old.isActive,
+      displayOrder: old.displayOrder,
+      createdAt: old.createdAt,
+    );
+    _offlineBanners[idx] = updated;
+    return Result.success(updated);
+  }
+
+  @override
+  Future<Result<BannerEntity>> toggleBannerActive(String id) async {
+    try {
+      final updated = await remote.toggleBannerActive(id);
+      final idx = _offlineBanners.indexWhere((b) => b.id == id);
+      if (idx != -1) {
+        _offlineBanners[idx] = updated;
+      }
+      return Result.success(updated);
+    } catch (_) {}
+    final idx = _offlineBanners.indexWhere((b) => b.id == id);
+    if (idx != -1) {
+      final old = _offlineBanners[idx];
+      final toggled = BannerEntity(
+        id: old.id,
+        title: old.title,
+        type: old.type,
+        imageUrl: old.imageUrl,
+        shopId: old.shopId,
+        shopName: old.shopName,
+        shopAddress: old.shopAddress,
+        discountCodeId: old.discountCodeId,
+        discountPercent: old.discountPercent,
+        discountName: old.discountName,
+        isActive: !old.isActive,
+        displayOrder: old.displayOrder,
+        createdAt: old.createdAt,
+      );
+      _offlineBanners[idx] = toggled;
+      return Result.success(toggled);
+    }
+    return Result.failure(const ServerFailure('Không tìm thấy banner'));
+  }
+
+  @override
+  Future<Result<void>> deleteBanner(String id) async {
+    try {
+      await remote.deleteBanner(id);
+    } catch (_) {}
+    _offlineBanners.removeWhere((b) => b.id == id);
+    return Result.success(null);
+  }
+
+  @override
+  Future<Result<void>> reportReview({
+    required String reviewId,
+    required String reason,
+  }) async {
+    final cleanReason = reason.trim();
+    if (cleanReason.isEmpty) {
+      return Result.failure(
+        const ValidationFailure('Vui lòng nhập lý do báo cáo'),
+      );
+    }
+    try {
+      await remote.reportReview(
+        reviewId: reviewId,
+        reason: cleanReason,
+      );
+      return Result.success(null);
+    } on DioException catch (e) {
+      if (e.response != null) {
+        return Result.failure(
+          ValidationFailure(_extractDioError(e, 'Không thể gửi báo cáo đánh giá')),
+        );
+      }
+    } catch (_) {}
+    return Result.success(null);
+  }
+
+  @override
+  Future<Result<List<ReviewReportEntity>>> getAdminReviewReports() async {
+    try {
+      final list = await remote.getAdminReviewReports();
+      _offlineReviewReports
+        ..clear()
+        ..addAll(list);
+      return Result.success(list);
+    } catch (_) {}
+    return Result.success(List.unmodifiable(_offlineReviewReports));
+  }
+
+  @override
+  Future<Result<void>> markAdminReviewReportsSeen() async {
+    try {
+      await remote.markAdminReviewReportsSeen();
+    } catch (_) {}
+    for (int i = 0; i < _offlineReviewReports.length; i++) {
+      if (!_offlineReviewReports[i].isSeenByAdmin) {
+        _offlineReviewReports[i] =
+            _offlineReviewReports[i].copyWith(isSeenByAdmin: true);
+      }
+    }
+    return Result.success(null);
+  }
+
+  @override
+  Future<Result<void>> deleteReviewByAdmin(String reviewId) async {
+    try {
+      await remote.deleteReviewByAdmin(reviewId);
+    } catch (_) {}
+    _offlineReviewReports.removeWhere((r) => r.reviewId == reviewId);
+    return Result.success(null);
+  }
+
+  @override
+  Future<Result<void>> dismissReviewReport(String reportId) async {
+    try {
+      await remote.dismissReviewReport(reportId);
+    } catch (_) {}
+    _offlineReviewReports.removeWhere((r) => r.id == reportId);
     return Result.success(null);
   }
 }

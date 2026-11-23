@@ -375,7 +375,6 @@ class InMemoryDatabase {
         avatarUrl:
             'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=300&q=80',
         bio: 'Master Barber 6 năm kinh nghiệm Side Part & Skin Fade',
-        rating: 4.9,
         baseSalary: 7000000,
         isActive: true,
         joinedAt: defaultJoinedAt,
@@ -390,7 +389,6 @@ class InMemoryDatabase {
         avatarUrl:
             'https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?w=300&q=80',
         bio: 'Chuyên uốn Layer, Mohican & phục hồi tóc hư tổn',
-        rating: 4.8,
         baseSalary: 6500000,
         isActive: true,
         joinedAt: defaultJoinedAt,
@@ -403,7 +401,6 @@ class InMemoryDatabase {
         email: 'otherbarber@barbersmart.vn',
         phone: '0977888999',
         bio: 'Senior Chicano Fade Artist',
-        rating: 4.9,
         baseSalary: 7500000,
         isActive: true,
         joinedAt: defaultJoinedAt,

@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
-import '../../../core/di/injection_container.dart';
 import '../../../core/enums/app_enums.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../blocs/auth/auth_cubit.dart';
@@ -26,6 +25,8 @@ class MainShellPage extends StatefulWidget {
   final bool openManageServices;
   final String? initialChatRoomId;
   final String? initialCustomerHint;
+  final String? initialScheduleDate;
+  final String? initialBookingId;
   final String? navigationToken;
 
   const MainShellPage({
@@ -35,6 +36,8 @@ class MainShellPage extends StatefulWidget {
     this.openManageServices = false,
     this.initialChatRoomId,
     this.initialCustomerHint,
+    this.initialScheduleDate,
+    this.initialBookingId,
     this.navigationToken,
   });
 
@@ -88,39 +91,32 @@ class _MainShellPageState extends State<MainShellPage> {
       );
     }
 
-    return BlocProvider<ShopDiscoveryCubit>.value(
-      value: sl<ShopDiscoveryCubit>()..loadAll(userId: user.id),
-      child: Builder(
-        builder: (context) {
-          final pages = _buildPagesForRole(context, user.role, user.id);
-          final safeIndex = _currentIndex >= pages.length ? 0 : _currentIndex;
+    final pages = _buildPagesForRole(context, user.role, user.id);
+    final safeIndex = _currentIndex >= pages.length ? 0 : _currentIndex;
 
-          return Scaffold(
-            resizeToAvoidBottomInset: false,
-            body: SafeArea(
-              bottom: false,
-              child: IndexedStack(
-                index: safeIndex,
-                children: pages,
-              ),
-            ),
-            bottomNavigationBar: RoleBottomNavBar(
-              role: user.role,
-              currentIndex: safeIndex,
-              onTabSelected: (idx) {
-                final prevIndex = safeIndex;
-                setState(() => _currentIndex = idx);
-                if (prevIndex != idx &&
-                    (idx == 0 || idx == 1 || prevIndex == 0 || prevIndex == 1)) {
-                  context
-                      .read<ShopDiscoveryCubit>()
-                      .resetAllSearchAndFiltersOnTabSwitch(userId: user.id);
-                } else {
-                  context.read<ShopDiscoveryCubit>().loadAll(userId: user.id);
-                }
-              },
-            ),
-          );
+    return Scaffold(
+      resizeToAvoidBottomInset: false,
+      body: SafeArea(
+        bottom: false,
+        child: IndexedStack(
+          index: safeIndex,
+          children: pages,
+        ),
+      ),
+      bottomNavigationBar: RoleBottomNavBar(
+        role: user.role,
+        currentIndex: safeIndex,
+        onTabSelected: (idx) {
+          final prevIndex = safeIndex;
+          setState(() => _currentIndex = idx);
+          if (prevIndex != idx &&
+              (idx == 0 || idx == 1 || prevIndex == 0 || prevIndex == 1)) {
+            context
+                .read<ShopDiscoveryCubit>()
+                .resetAllSearchAndFiltersOnTabSwitch(userId: user.id);
+          } else {
+            context.read<ShopDiscoveryCubit>().loadAll(userId: user.id);
+          }
         },
       ),
     );
@@ -143,16 +139,29 @@ class _MainShellPageState extends State<MainShellPage> {
     switch (role) {
       case UserRole.user:
         return [
-          HomePage(onNavigateToMapTab: goToMap),
-          const MapPage(),
-          HighlightsPage(onNavigateToMapTab: goToMap),
-          AccountPage(isActiveTab: _currentIndex == 3),
+          HomePage(
+            key: const ValueKey('tab_home_user'),
+            onNavigateToMapTab: goToMap,
+          ),
+          const MapPage(key: ValueKey('tab_map_user')),
+          HighlightsPage(
+            key: const ValueKey('tab_highlights_user'),
+            onNavigateToMapTab: goToMap,
+          ),
+          AccountPage(
+            key: const ValueKey('tab_account_user'),
+            isActiveTab: _currentIndex == 3,
+          ),
         ];
       case UserRole.manager:
         return [
-          HomePage(onNavigateToMapTab: goToMap),
-          const MapPage(),
+          HomePage(
+            key: const ValueKey('tab_home_manager'),
+            onNavigateToMapTab: goToMap,
+          ),
+          const MapPage(key: ValueKey('tab_map_manager')),
           MyShopPage(
+            key: const ValueKey('tab_myshop_manager'),
             isActiveTab: _currentIndex == 2,
             openCustomerConsult: widget.openCustomerConsult,
             openManageServices: widget.openManageServices,
@@ -160,27 +169,57 @@ class _MainShellPageState extends State<MainShellPage> {
             initialCustomerHint: widget.initialCustomerHint,
             navigationToken: widget.navigationToken,
           ),
-          HighlightsPage(onNavigateToMapTab: goToMap),
-          AccountPage(isActiveTab: _currentIndex == 4),
+          HighlightsPage(
+            key: const ValueKey('tab_highlights_manager'),
+            onNavigateToMapTab: goToMap,
+          ),
+          AccountPage(
+            key: const ValueKey('tab_account_manager'),
+            isActiveTab: _currentIndex == 4,
+          ),
         ];
       case UserRole.barber:
         return [
-          HomePage(onNavigateToMapTab: goToMap),
-          const MapPage(),
-          const BarberHubPage(),
-          HighlightsPage(onNavigateToMapTab: goToMap),
-          AccountPage(isActiveTab: _currentIndex == 4),
+          HomePage(
+            key: const ValueKey('tab_home_barber'),
+            onNavigateToMapTab: goToMap,
+          ),
+          const MapPage(key: ValueKey('tab_map_barber')),
+          BarberHubPage(
+            key: const ValueKey('tab_barber_hub'),
+            initialScheduleDate: widget.initialScheduleDate,
+            initialBookingId: widget.initialBookingId,
+            scheduleNavigationToken: widget.navigationToken,
+          ),
+          HighlightsPage(
+            key: const ValueKey('tab_highlights_barber'),
+            onNavigateToMapTab: goToMap,
+          ),
+          AccountPage(
+            key: const ValueKey('tab_account_barber'),
+            isActiveTab: _currentIndex == 4,
+          ),
         ];
       case UserRole.admin:
         return [
-          HomePage(onNavigateToMapTab: goToMap),
-          const MapPage(),
+          HomePage(
+            key: const ValueKey('tab_home_admin'),
+            onNavigateToMapTab: goToMap,
+          ),
+          const MapPage(key: ValueKey('tab_map_admin')),
           AdminHubPage(
+            key: const ValueKey('tab_admin_hub'),
             isActiveTab: _currentIndex == 2,
             navigationToken: widget.navigationToken,
           ),
-          HighlightsPage(onNavigateToMapTab: goToMap),
-          AccountPage(isActiveTab: _currentIndex == 4),
+          HighlightsPage(
+            key: const ValueKey('tab_highlights_admin'),
+            onNavigateToMapTab: goToMap,
+          ),
+          AccountPage(
+            key: const ValueKey('tab_account_admin'),
+            isActiveTab: _currentIndex == 4,
+          ),
         ];
     }
   }

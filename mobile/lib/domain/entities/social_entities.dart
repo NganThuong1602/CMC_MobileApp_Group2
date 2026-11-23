@@ -37,6 +37,8 @@ class PostEntity extends Equatable {
   final String content;
   final List<String> imageUrls; // Tối đa 5 ảnh (Cloudinary)
   final List<PostCommentEntity> comments;
+  final int likesCount;
+  final bool isLikedByCurrentUser;
   final DateTime createdAt;
 
   const PostEntity({
@@ -50,8 +52,32 @@ class PostEntity extends Equatable {
     required this.content,
     required this.imageUrls,
     required this.comments,
+    this.likesCount = 0,
+    this.isLikedByCurrentUser = false,
     required this.createdAt,
   });
+
+  PostEntity copyWith({
+    int? likesCount,
+    bool? isLikedByCurrentUser,
+    List<PostCommentEntity>? comments,
+  }) {
+    return PostEntity(
+      id: id,
+      authorId: authorId,
+      authorName: authorName,
+      authorRole: authorRole,
+      authorAvatarUrl: authorAvatarUrl,
+      authorShopId: authorShopId,
+      authorShopName: authorShopName,
+      content: content,
+      imageUrls: imageUrls,
+      comments: comments ?? this.comments,
+      likesCount: likesCount ?? this.likesCount,
+      isLikedByCurrentUser: isLikedByCurrentUser ?? this.isLikedByCurrentUser,
+      createdAt: createdAt,
+    );
+  }
 
   @override
   List<Object?> get props => [
@@ -62,6 +88,8 @@ class PostEntity extends Equatable {
         content,
         imageUrls,
         comments,
+        likesCount,
+        isLikedByCurrentUser,
         createdAt,
       ];
 }
@@ -218,4 +246,3 @@ class AppNotificationEntity extends Equatable {
         createdAt,
       ];
 }
-

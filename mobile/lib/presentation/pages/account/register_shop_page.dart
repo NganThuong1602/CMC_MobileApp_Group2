@@ -19,7 +19,8 @@ import '../../widgets/image_picker_widgets.dart';
 import '../../widgets/sepay_qr_dialog.dart';
 
 class RegisterShopPage extends StatefulWidget {
-  const RegisterShopPage({super.key});
+  final bool initialEditResubmit;
+  const RegisterShopPage({super.key, this.initialEditResubmit = false});
 
   @override
   State<RegisterShopPage> createState() => _RegisterShopPageState();
@@ -72,6 +73,7 @@ class _RegisterShopPageState extends State<RegisterShopPage> {
   String? _cccdBackError;
   String? _businessLicenseError;
   bool _hasUserGps = false;
+  bool _editingResubmit = false;
 
   @override
   void initState() {
@@ -102,6 +104,9 @@ class _RegisterShopPageState extends State<RegisterShopPage> {
           _submittedShop = res.data;
           _loadingExisting = false;
         });
+        if (widget.initialEditResubmit && res.data!.isRejected) {
+          _populateFormFromShop(res.data!);
+        }
         return;
       }
 
@@ -384,9 +389,10 @@ class _RegisterShopPageState extends State<RegisterShopPage> {
     setState(() => _submitting = true);
 
     final repo = sl<ShopRepository>();
+    final isResubmitting = _editingResubmit || (_submittedShop != null && _submittedShop!.isRejected);
     final submitRes = await repo.submitShopRegistrationAfterPayment(
       userId: user.id,
-      paymentCode: _paidCredit?.paymentCode ?? '',
+      paymentCode: _paidCredit?.paymentCode ?? _submittedShop?.paymentCode ?? '',
       name: _nameCtrl.text,
       address: _addrCtrl.text,
       phone: _phoneCtrl.text,
@@ -430,13 +436,16 @@ class _RegisterShopPageState extends State<RegisterShopPage> {
         } catch (_) {}
         setState(() {
           _submittedShop = createdShop;
+          _editingResubmit = false;
           _showSubmittedDetails = true;
         });
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             backgroundColor: context.colorScheme.primary,
-            content: const Text(
-              'Đã gửi hồ sơ đăng ký quán! Trạng thái hiện tại: "Chờ duyệt" để Admin xem xét.',
+            content: Text(
+              isResubmitting
+                  ? 'Đã gửi lại hồ sơ đăng ký quán! Trạng thái hiện tại: "Chờ duyệt" để Admin xem xét lại.'
+                  : 'Đã gửi hồ sơ đăng ký quán! Trạng thái hiện tại: "Chờ duyệt" để Admin xem xét.',
             ),
           ),
         );
@@ -472,21 +481,70 @@ class _RegisterShopPageState extends State<RegisterShopPage> {
       ),
       body: _loadingExisting
           ? const Center(child: CircularProgressIndicator())
-          : _submittedShop != null
+          : (_submittedShop != null && !_editingResubmit)
               ? _buildSubmittedShopStatusView(context, _submittedShop!)
-              : _paidCredit?.hasCredit == true
+              : (_paidCredit?.hasCredit == true || _editingResubmit)
                   ? _buildRegistrationFormView(context, cs, tt)
                   : _buildPackageSelectionView(context, cs, tt),
     );
   }
 
-  /// Màn hình hiển thị Trạng thái Hồ sơ Quán ("Đang chờ duyệt" / "Đã duyệt")
+  void _populateFormFromShop(ShopEntity shop) {
+    _applicantNameCtrl.text = shop.applicantFullName.trim().isNotEmpty
+        ? shop.applicantFullName
+        : shop.ownerName;
+    _nameCtrl.text = shop.name;
+    _addrCtrl.text = shop.address;
+    _phoneCtrl.text = shop.phone;
+    _openCtrl.text = shop.openTime;
+    _closeCtrl.text = shop.closeTime;
+    _descCtrl.text = shop.description;
+    _coverUrl = shop.coverImageUrl;
+    _cccdFrontUrl = shop.cccdFrontUrl;
+    _cccdBackUrl = shop.cccdBackUrl;
+    _businessLicenseUrl = shop.businessLicenseUrl;
+    _storefrontUrl = shop.storefrontImageUrl;
+    _priceListUrl = shop.priceListImageUrl;
+    _selectedLat = shop.latitude;
+    _selectedLng = shop.longitude;
+    _editingResubmit = true;
+    setState(() {});
+  }
+
+  /// Màn hình hiển thị Trạng thái Hồ sơ Quán ("Đang chờ duyệt" / "Đã duyệt" / "Bị từ chối")
   /// và khi bấm vào sẽ hiện toàn bộ thông tin quán đã điền.
   Widget _buildSubmittedShopStatusView(BuildContext context, ShopEntity shop) {
     final cs = context.colorScheme;
     final tt = context.appTextStyles;
     final appColors = context.appColors;
     final isApproved = shop.isActive;
+    final isRejected = shop.isRejected;
+
+    final statusColor = isRejected
+        ? cs.error
+        : isApproved
+            ? cs.primary
+            : appColors.warning;
+    final statusContainerColor = isRejected
+        ? cs.errorContainer
+        : isApproved
+            ? cs.primaryContainer
+            : appColors.warningContainer;
+    final statusIcon = isRejected
+        ? Icons.cancel_rounded
+        : isApproved
+            ? Icons.verified_rounded
+            : Icons.hourglass_top_rounded;
+    final statusText = isRejected
+        ? 'TRẠNG THÁI: BỊ TỪ CHỐI'
+        : isApproved
+            ? 'TRẠNG THÁI: ĐÃ DUYỆT'
+            : 'TRẠNG THÁI: ĐANG CHỜ DUYỆT';
+    final statusDescription = isRejected
+        ? 'Hồ sơ mở quán của bạn đã bị từ chối phê duyệt.'
+        : isApproved
+            ? 'Hồ sơ đăng ký quán của bạn đã được Admin phê duyệt. Quán đang hoạt động chính thức trên hệ thống BarberSmart.'
+            : 'Bạn đã thanh toán phí đăng ký mở quán thành công. Hồ sơ quán đang chờ Admin hệ thống kiểm tra và phê duyệt.';
 
     return ListView(
       padding: const EdgeInsets.all(16),
@@ -501,14 +559,10 @@ class _RegisterShopPageState extends State<RegisterShopPage> {
           child: Container(
             padding: const EdgeInsets.all(18),
             decoration: BoxDecoration(
-              color: isApproved
-                  ? cs.primaryContainer
-                  : appColors.warningContainer,
+              color: statusContainerColor,
               borderRadius: BorderRadius.circular(18),
               border: Border.all(
-                color: isApproved
-                    ? cs.primary.withValues(alpha: 0.4)
-                    : appColors.warning.withValues(alpha: 0.5),
+                color: statusColor.withValues(alpha: 0.4),
               ),
               boxShadow: appColors.cardShadow,
             ),
@@ -521,14 +575,12 @@ class _RegisterShopPageState extends State<RegisterShopPage> {
                       width: 48,
                       height: 48,
                       decoration: BoxDecoration(
-                        color: isApproved ? cs.primary : appColors.warning,
+                        color: statusColor,
                         shape: BoxShape.circle,
                       ),
                       child: Icon(
-                        isApproved
-                            ? Icons.verified_rounded
-                            : Icons.hourglass_top_rounded,
-                        color: cs.onPrimary,
+                        statusIcon,
+                        color: isRejected ? cs.onError : cs.onPrimary,
                         size: 26,
                       ),
                     ),
@@ -547,10 +599,10 @@ class _RegisterShopPageState extends State<RegisterShopPage> {
                               borderRadius: BorderRadius.circular(20),
                             ),
                             child: Text(
-                              isApproved
-                                  ? 'TRẠNG THÁI: ĐÃ DUYỆT'
-                                  : 'TRẠNG THÁI: ĐANG CHỜ DUYỆT',
-                              style: tt.badgePrimary,
+                              statusText,
+                              style: tt.badgePrimary.copyWith(
+                                color: statusColor,
+                              ),
                             ),
                           ),
                           const SizedBox(height: 6),
@@ -565,11 +617,40 @@ class _RegisterShopPageState extends State<RegisterShopPage> {
                 ),
                 const SizedBox(height: 12),
                 Text(
-                  isApproved
-                      ? 'Hồ sơ đăng ký quán của bạn đã được Admin phê duyệt. Quán đang hoạt động chính thức trên hệ thống BarberSmart.'
-                      : 'Bạn đã thanh toán phí đăng ký mở quán thành công. Hồ sơ quán đang chờ Admin hệ thống kiểm tra và phê duyệt.',
+                  statusDescription,
                   style: tt.bodyRegular,
                 ),
+                if (isRejected && shop.rejectionReason.trim().isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: cs.surface,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: cs.error.withValues(alpha: 0.3)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Lý do từ chối từ Admin:',
+                          style: tt.captionMuted.copyWith(
+                            color: cs.error,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          shop.rejectionReason,
+                          style: tt.bodyRegular.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 14),
                 Container(
                   padding: const EdgeInsets.symmetric(
@@ -584,7 +665,7 @@ class _RegisterShopPageState extends State<RegisterShopPage> {
                     children: [
                       Icon(
                         Icons.assignment_outlined,
-                        color: cs.primary,
+                        color: statusColor,
                         size: 20,
                       ),
                       const SizedBox(width: 10),
@@ -600,7 +681,7 @@ class _RegisterShopPageState extends State<RegisterShopPage> {
                         _showSubmittedDetails
                             ? Icons.keyboard_arrow_up_rounded
                             : Icons.keyboard_arrow_down_rounded,
-                        color: cs.primary,
+                        color: statusColor,
                       ),
                     ],
                   ),
@@ -609,6 +690,22 @@ class _RegisterShopPageState extends State<RegisterShopPage> {
             ),
           ),
         ),
+        if (isRejected) ...[
+          const SizedBox(height: 14),
+          ElevatedButton.icon(
+            onPressed: () => _populateFormFromShop(shop),
+            icon: const Icon(Icons.edit_note_rounded),
+            label: const Text('Chỉnh sửa thông tin & Gửi lại duyệt'),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: cs.primary,
+              foregroundColor: cs.onPrimary,
+              minimumSize: const Size.fromHeight(48),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
+            ),
+          ),
+        ],
         if (_showSubmittedDetails) ...[
           const SizedBox(height: 16),
           Container(
@@ -952,28 +1049,83 @@ class _RegisterShopPageState extends State<RegisterShopPage> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: cs.primaryContainer,
-            borderRadius: BorderRadius.circular(14),
-          ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Icon(Icons.verified_rounded, color: cs.primary, size: 22),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  'Đã thanh toán ${paidPlan.label} (${AppFormatters.formatVnd(paidAmount)}).\n'
-                  'Bước 2/2: Vui lòng hoàn tất đầy đủ hồ sơ pháp lý và thông tin cửa hàng dưới đây để gửi Admin phê duyệt.',
-                  style: tt.bodySmallPrimary,
+        if (_editingResubmit) ...[
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: cs.errorContainer,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: cs.error.withValues(alpha: 0.5)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(Icons.info_outline_rounded, color: cs.error, size: 22),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        'Chỉnh sửa hồ sơ bị từ chối',
+                        style: tt.sectionTitle.copyWith(color: cs.error),
+                      ),
+                    ),
+                    TextButton.icon(
+                      onPressed: () {
+                        setState(() => _editingResubmit = false);
+                      },
+                      icon: const Icon(Icons.close_rounded, size: 18),
+                      label: const Text('Hủy'),
+                      style: TextButton.styleFrom(
+                        foregroundColor: cs.error,
+                      ),
+                    ),
+                  ],
                 ),
-              ),
-            ],
+                if (_submittedShop != null &&
+                    _submittedShop!.rejectionReason.trim().isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    'Lý do từ chối: ${_submittedShop!.rejectionReason}',
+                    style: tt.bodyRegular.copyWith(
+                      color: cs.onErrorContainer,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 6),
+                Text(
+                  'Không cần thanh toán thêm phí. Vui lòng chỉnh sửa các thông tin cần thiết rồi bấm "Cập nhật hồ sơ & Gửi lại duyệt" bên dưới.',
+                  style: tt.bodySmallMuted,
+                ),
+              ],
+            ),
           ),
-        ),
-        const SizedBox(height: 16),
+          const SizedBox(height: 16),
+        ] else ...[
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: cs.primaryContainer,
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.verified_rounded, color: cs.primary, size: 22),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Đã thanh toán ${paidPlan.label} (${AppFormatters.formatVnd(paidAmount)}).\n'
+                    'Bước 2/2: Vui lòng hoàn tất đầy đủ hồ sơ pháp lý và thông tin cửa hàng dưới đây để gửi Admin phê duyệt.',
+                    style: tt.bodySmallPrimary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+        ],
 
         // NHÓM 1: THÔNG TIN CHỦ QUÁN & HỒ SƠ PHÁP LÝ
         Container(
@@ -1437,7 +1589,9 @@ class _RegisterShopPageState extends State<RegisterShopPage> {
             label: Text(
               _submitting
                   ? 'Đang gửi hồ sơ quán...'
-                  : 'Xác nhận & Gửi duyệt mở quán',
+                  : _editingResubmit
+                      ? 'Cập nhật hồ sơ & Gửi lại duyệt'
+                      : 'Xác nhận & Gửi duyệt mở quán',
             ),
           ),
         ),

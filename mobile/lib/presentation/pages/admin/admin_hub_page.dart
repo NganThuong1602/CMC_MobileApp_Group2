@@ -7,12 +7,16 @@ import '../../../core/constants/app_constants.dart';
 import '../../../core/di/injection_container.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/formatters.dart';
+import '../../../core/utils/result.dart';
+import '../../../domain/entities/banner_entity.dart';
 import '../../../domain/entities/finance_entities.dart';
+import '../../../domain/entities/review_report_entity.dart';
 import '../../../domain/entities/shop_entity.dart';
 import '../../../domain/repositories/shop_repository.dart';
 import '../../blocs/auth/auth_cubit.dart';
 import '../../blocs/shop_discovery/shop_discovery_cubit.dart';
 import '../../widgets/barbersmart_header.dart';
+import '../../widgets/image_picker_widgets.dart';
 
 /// Màn hình Trung tâm Quản trị Hệ thống (Role ADMIN):
 /// Giao diện đồng bộ với trang Quản lý của Manager, bao gồm:
@@ -53,8 +57,8 @@ class _AdminHubPageState extends State<AdminHubPage> {
     if ((widget.isActiveTab && !oldWidget.isActiveTab) ||
         (widget.navigationToken != null &&
             widget.navigationToken != _lastToken)) {
-      final tokenChanged =
-          widget.navigationToken != null && widget.navigationToken != _lastToken;
+      final tokenChanged = widget.navigationToken != null &&
+          widget.navigationToken != _lastToken;
       _lastToken = widget.navigationToken;
       _loadAdminData().then((_) {
         if (tokenChanged && mounted && _pendingShops.isNotEmpty) {
@@ -117,11 +121,23 @@ class _AdminHubPageState extends State<AdminHubPage> {
     );
   }
 
+  void _openBannersScreen() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => _AdminBannersScreen(
+          activeShops: _activeShops,
+          onChanged: () {
+            _loadAdminData();
+            context.read<ShopDiscoveryCubit>().loadAll();
+          },
+        ),
+      ),
+    );
+  }
+
   Future<void> _openReportsScreen() async {
     setState(() {
-      _reports = _reports
-          .map((r) => r.copyWith(isSeenByAdmin: true))
-          .toList();
+      _reports = _reports.map((r) => r.copyWith(isSeenByAdmin: true)).toList();
     });
     await sl<ShopRepository>().markAdminShopReportsSeen();
     if (!mounted) return;
@@ -153,9 +169,7 @@ class _AdminHubPageState extends State<AdminHubPage> {
               onNotificationTap: () async {
                 await context.push('/notifications');
                 if (context.mounted) {
-                  context
-                      .read<ShopDiscoveryCubit>()
-                      .loadAll(userId: user?.id);
+                  context.read<ShopDiscoveryCubit>().loadAll(userId: user?.id);
                   _loadAdminData();
                 }
               },
@@ -292,6 +306,15 @@ class _AdminHubPageState extends State<AdminHubPage> {
                           const SizedBox(height: 12),
                           _buildAdminMenuCard(
                             context: context,
+                            icon: Icons.view_carousel_rounded,
+                            title: 'Thêm banner',
+                            subtitle:
+                                'Tạo & quản lý 3 loại banner (Quán, Giảm giá, Ảnh)',
+                            onTap: _openBannersScreen,
+                          ),
+                          const SizedBox(height: 12),
+                          _buildAdminMenuCard(
+                            context: context,
                             icon: Icons.store_mall_directory_outlined,
                             title: 'Quản lý danh sách quán',
                             subtitle:
@@ -306,9 +329,8 @@ class _AdminHubPageState extends State<AdminHubPage> {
                             subtitle: _reports.isEmpty
                                 ? 'Hiện chưa có báo cáo nào từ người dùng'
                                 : 'Có ${_reports.length} báo cáo từ người dùng về các quán',
-                            redBadgeCount: _reports
-                                .where((r) => !r.isSeenByAdmin)
-                                .length,
+                            redBadgeCount:
+                                _reports.where((r) => !r.isSeenByAdmin).length,
                             onTap: _openReportsScreen,
                           ),
                         ],
@@ -478,70 +500,22 @@ class _AdminPendingShopsScreenState extends State<_AdminPendingShopsScreen> {
 
   Future<void> _reject(ShopEntity shop) async {
     final cs = context.colorScheme;
-    final tt = context.appTextStyles;
-    final reasonCtrl = TextEditingController();
-    String? reasonError;
-
     final rejectionReason = await showDialog<String>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModalState) => AlertDialog(
-          title: const Text('Từ chối yêu cầu mở quán'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Nhập ghi chú lý do không phê duyệt quán "${shop.name}". Ghi chú này sẽ được gửi trực tiếp về thông báo cho người đăng ký:',
-                style: tt.bodyRegular,
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: reasonCtrl,
-                maxLines: 3,
-                autofocus: true,
-                onChanged: (_) {
-                  if (reasonError != null) {
-                    setModalState(() => reasonError = null);
-                  }
-                },
-                decoration: InputDecoration(
-                  labelText: 'Lý do từ chối duyệt quán *',
-                  hintText:
-                      'VD: Ảnh CCCD hoặc Giấy phép kinh doanh bị mờ, vui lòng chụp rõ nét hơn...',
-                  errorText: reasonError,
-                ),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Hủy'),
-            ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: cs.error,
-                foregroundColor: cs.onError,
-              ),
-              onPressed: () {
-                final clean = reasonCtrl.text.trim();
-                if (clean.isEmpty) {
-                  setModalState(() {
-                    reasonError =
-                        'Vui lòng nhập lý do từ chối để thông báo cho người đăng ký';
-                  });
-                  return;
-                }
-                Navigator.pop(ctx, clean);
-              },
-              child: const Text('Gửi lý do & Từ chối'),
-            ),
-          ],
-        ),
+      builder: (_) => _AdminReasonDialog(
+        title: 'Từ chối yêu cầu mở quán',
+        description:
+            'Nhập ghi chú lý do không phê duyệt quán "${shop.name}". Ghi chú này sẽ được gửi trực tiếp về thông báo cho người đăng ký:',
+        fieldLabel: 'Lý do từ chối duyệt quán *',
+        hintText:
+            'VD: Ảnh CCCD hoặc Giấy phép kinh doanh bị mờ, vui lòng chụp rõ nét hơn...',
+        submitLabel: 'Gửi lý do & Từ chối',
+        submitColor: cs.error,
+        submitTextColor: cs.onError,
+        emptyError:
+            'Vui lòng nhập lý do từ chối để thông báo cho người đăng ký',
       ),
     );
-    reasonCtrl.dispose();
     if (rejectionReason == null || rejectionReason.isEmpty || !mounted) return;
 
     final res = await sl<ShopRepository>().deleteShopByAdmin(
@@ -861,7 +835,8 @@ class _AdminPendingShopsScreenState extends State<_AdminPendingShopsScreen> {
                                 if (shop.paymentCode.isNotEmpty)
                                   'Mã GD: ${shop.paymentCode}',
                                 if (shop.paidAt != null)
-                                  AppFormatters.formatDateDdMmYyyy(shop.paidAt!),
+                                  AppFormatters.formatDateDdMmYyyy(
+                                      shop.paidAt!),
                               ].join(' • '),
                         tt: tt,
                         cs: cs,
@@ -1255,6 +1230,99 @@ void _showAdminTransparentImagePopup(
   );
 }
 
+class _AdminReasonDialog extends StatefulWidget {
+  final String title;
+  final String description;
+  final String fieldLabel;
+  final String hintText;
+  final String submitLabel;
+  final String emptyError;
+  final Color submitColor;
+  final Color submitTextColor;
+
+  const _AdminReasonDialog({
+    required this.title,
+    required this.description,
+    required this.fieldLabel,
+    required this.hintText,
+    required this.submitLabel,
+    required this.emptyError,
+    required this.submitColor,
+    required this.submitTextColor,
+  });
+
+  @override
+  State<_AdminReasonDialog> createState() => _AdminReasonDialogState();
+}
+
+class _AdminReasonDialogState extends State<_AdminReasonDialog> {
+  final _reasonController = TextEditingController();
+  String? _errorText;
+
+  @override
+  void dispose() {
+    _reasonController.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final reason = _reasonController.text.trim();
+    if (reason.isEmpty) {
+      setState(() => _errorText = widget.emptyError);
+      return;
+    }
+    Navigator.of(context).pop(reason);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tt = context.appTextStyles;
+    return AlertDialog(
+      scrollable: true,
+      title: Text(widget.title),
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 380),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(widget.description, style: tt.bodyRegular),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _reasonController,
+              minLines: 3,
+              maxLines: 4,
+              autofocus: true,
+              onChanged: (_) {
+                if (_errorText != null) setState(() => _errorText = null);
+              },
+              decoration: InputDecoration(
+                labelText: widget.fieldLabel,
+                hintText: widget.hintText,
+                errorText: _errorText,
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Hủy'),
+        ),
+        ElevatedButton(
+          style: ElevatedButton.styleFrom(
+            backgroundColor: widget.submitColor,
+            foregroundColor: widget.submitTextColor,
+          ),
+          onPressed: _submit,
+          child: Text(widget.submitLabel),
+        ),
+      ],
+    );
+  }
+}
+
 class _AdminActiveShopsScreen extends StatefulWidget {
   final VoidCallback onChanged;
 
@@ -1287,32 +1355,26 @@ class _AdminActiveShopsScreenState extends State<_AdminActiveShopsScreen> {
 
   Future<void> _confirmDeleteShop(ShopEntity shop) async {
     final cs = context.colorScheme;
-    final confirmed = await showDialog<bool>(
+    final reason = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Xoá quán khỏi hệ thống?'),
-        content: Text(
-          'Bạn có chắc chắn muốn xoá quán "${shop.name}" không? Chủ quán và các Barber thuộc quán sẽ chuyển về vai trò Khách hàng.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Hủy'),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: cs.error,
-              foregroundColor: cs.onError,
-            ),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Xoá quán'),
-          ),
-        ],
+      builder: (_) => _AdminReasonDialog(
+        title: 'Xoá quán khỏi hệ thống?',
+        description:
+            'Nhập ghi chú gửi cho quản lý quán "${shop.name}". Ghi chú sẽ được gửi trong thông báo sau khi xoá quán. Chủ quán và các Barber thuộc quán sẽ chuyển về vai trò Khách hàng.',
+        fieldLabel: 'Ghi chú lý do xoá quán *',
+        hintText: 'Ví dụ: Quán vi phạm quy định của hệ thống...',
+        submitLabel: 'Gửi ghi chú & Xoá quán',
+        submitColor: cs.error,
+        submitTextColor: cs.onError,
+        emptyError: 'Vui lòng nhập lý do để gửi thông báo cho quản lý quán',
       ),
     );
-    if (confirmed != true || !mounted) return;
+    if (reason == null || reason.isEmpty || !mounted) return;
 
-    final res = await sl<ShopRepository>().deleteShopByAdmin(shop.id);
+    final res = await sl<ShopRepository>().deleteShopByAdmin(
+      shop.id,
+      reason: reason,
+    );
     if (!mounted) return;
     res.fold(
       onFailure: (f) => ScaffoldMessenger.of(context).showSnackBar(
@@ -1574,8 +1636,7 @@ class _AdminActiveShopsScreenState extends State<_AdminActiveShopsScreen> {
                         tt: tt,
                         cs: cs,
                       ),
-                      if (shop.paymentAmount > 0 ||
-                          shop.paymentCode.isNotEmpty)
+                      if (shop.paymentAmount > 0 || shop.paymentCode.isNotEmpty)
                         _buildActiveShopInfoRow(
                           icon: Icons.payments_outlined,
                           label: 'Thanh toán SePay',
@@ -1821,6 +1882,7 @@ class _AdminShopReportsScreen extends StatefulWidget {
 
 class _AdminShopReportsScreenState extends State<_AdminShopReportsScreen> {
   List<ShopReportEntity> _reports = [];
+  List<ReviewReportEntity> _reviewReports = [];
   bool _loading = true;
 
   @override
@@ -1832,11 +1894,69 @@ class _AdminShopReportsScreenState extends State<_AdminShopReportsScreen> {
   Future<void> _load() async {
     setState(() => _loading = true);
     final res = await sl<ShopRepository>().getAdminShopReports();
+    final revRes = await sl<ShopRepository>().getAdminReviewReports();
     if (!mounted) return;
     setState(() {
       _reports = res.data ?? [];
+      _reviewReports = revRes.data ?? [];
       _loading = false;
     });
+  }
+
+  Future<void> _deleteReview(ReviewReportEntity r) async {
+    final cs = context.colorScheme;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dCtx) => AlertDialog(
+        title: const Text('Xoá đánh giá vi phạm?'),
+        content: Text(
+          'Bạn có chắc muốn xoá đánh giá "${r.reviewComment}" của "${r.reviewCustomerName}" khỏi quán "${r.shopName}"?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dCtx, false),
+            child: const Text('Huỷ'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+                backgroundColor: cs.error, foregroundColor: cs.onError),
+            onPressed: () => Navigator.pop(dCtx, true),
+            child: const Text('Xoá'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final res = await sl<ShopRepository>().deleteReviewByAdmin(r.reviewId);
+    if (!mounted) return;
+    res.fold(
+      onFailure: (f) => ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(f.message), backgroundColor: cs.error),
+      ),
+      onSuccess: (_) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Đã xoá đánh giá vi phạm')),
+        );
+        _load();
+        widget.onChanged();
+      },
+    );
+  }
+
+  Future<void> _dismissReviewReport(ReviewReportEntity r) async {
+    final res = await sl<ShopRepository>().dismissReviewReport(r.id);
+    if (!mounted) return;
+    res.fold(
+      onFailure: (f) => ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+            content: Text(f.message),
+            backgroundColor: context.colorScheme.error),
+      ),
+      onSuccess: (_) {
+        _load();
+        widget.onChanged();
+      },
+    );
   }
 
   @override
@@ -1845,104 +1965,891 @@ class _AdminShopReportsScreenState extends State<_AdminShopReportsScreen> {
     final tt = context.appTextStyles;
     final appColors = context.appColors;
 
+    return DefaultTabController(
+      length: 2,
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('Trung tâm Báo cáo'),
+          bottom: TabBar(
+            tabs: [
+              Tab(text: 'Báo cáo quán (${_reports.length})'),
+              Tab(text: 'Báo cáo đánh giá (${_reviewReports.length})'),
+            ],
+          ),
+        ),
+        body: _loading
+            ? const Center(child: CircularProgressIndicator())
+            : TabBarView(
+                children: [
+                  // Tab 1: Báo cáo quán
+                  _reports.isEmpty
+                      ? Center(
+                          child: Text(
+                            'Hiện chưa có báo cáo nào về các quán.',
+                            style: tt.bodyMuted,
+                          ),
+                        )
+                      : RefreshIndicator(
+                          onRefresh: _load,
+                          child: ListView.separated(
+                            padding: const EdgeInsets.all(16),
+                            itemCount: _reports.length,
+                            separatorBuilder: (_, __) =>
+                                const SizedBox(height: 12),
+                            itemBuilder: (ctx, i) {
+                              final r = _reports[i];
+                              final reporterContact = [
+                                if (r.reporterEmail.trim().isNotEmpty)
+                                  r.reporterEmail.trim(),
+                                if (r.reporterPhone.trim().isNotEmpty)
+                                  r.reporterPhone.trim(),
+                              ].join(' • ');
+
+                              return Container(
+                                padding: const EdgeInsets.all(16),
+                                decoration: BoxDecoration(
+                                  color: cs.surface,
+                                  borderRadius: BorderRadius.circular(16),
+                                  boxShadow: appColors.cardShadow,
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Icon(Icons.flag_rounded,
+                                            color: cs.error, size: 20),
+                                        const SizedBox(width: 8),
+                                        Expanded(
+                                          child: Text('Báo cáo vi phạm quán',
+                                              style: tt.cardTitle),
+                                        ),
+                                        Text(
+                                          AppFormatters.formatRelativeTime(
+                                              r.createdAt),
+                                          style: tt.captionMuted,
+                                        ),
+                                      ],
+                                    ),
+                                    const Divider(height: 20),
+                                    Text('Người báo cáo',
+                                        style: tt.captionMuted),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      reporterContact.isNotEmpty
+                                          ? '${r.reporterName} ($reporterContact)'
+                                          : r.reporterName,
+                                      style: tt.bodyStrong,
+                                    ),
+                                    const SizedBox(height: 10),
+                                    Text('Quán bị báo cáo',
+                                        style: tt.captionMuted),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      r.shopAddress.trim().isNotEmpty
+                                          ? '${r.shopName} • ${r.shopAddress}'
+                                          : r.shopName,
+                                      style: tt.bodyStrong,
+                                    ),
+                                    const SizedBox(height: 10),
+                                    Text('Nội dung báo cáo',
+                                        style: tt.captionMuted),
+                                    const SizedBox(height: 4),
+                                    Container(
+                                      width: double.infinity,
+                                      padding: const EdgeInsets.all(12),
+                                      decoration: BoxDecoration(
+                                        color: cs.errorContainer
+                                            .withValues(alpha: 0.45),
+                                        borderRadius: BorderRadius.circular(12),
+                                      ),
+                                      child:
+                                          Text(r.reason, style: tt.bodyRegular),
+                                    ),
+                                  ],
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+
+                  // Tab 2: Báo cáo đánh giá
+                  _reviewReports.isEmpty
+                      ? Center(
+                          child: Text(
+                            'Hiện chưa có báo cáo nào về đánh giá.',
+                            style: tt.bodyMuted,
+                          ),
+                        )
+                      : RefreshIndicator(
+                          onRefresh: _load,
+                          child: ListView.separated(
+                            padding: const EdgeInsets.all(16),
+                            itemCount: _reviewReports.length,
+                            separatorBuilder: (_, __) =>
+                                const SizedBox(height: 12),
+                            itemBuilder: (ctx, i) {
+                              final r = _reviewReports[i];
+                              return Container(
+                                padding: const EdgeInsets.all(16),
+                                decoration: BoxDecoration(
+                                  color: cs.surface,
+                                  borderRadius: BorderRadius.circular(16),
+                                  boxShadow: appColors.cardShadow,
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Icon(Icons.report_problem_rounded,
+                                            color: cs.error, size: 20),
+                                        const SizedBox(width: 8),
+                                        Expanded(
+                                          child: Text(
+                                            'Báo cáo đánh giá',
+                                            style: tt.cardTitle,
+                                          ),
+                                        ),
+                                        Text(
+                                          AppFormatters.formatRelativeTime(
+                                              r.createdAt),
+                                          style: tt.captionMuted,
+                                        ),
+                                      ],
+                                    ),
+                                    const Divider(height: 20),
+                                    Text('Người báo cáo: ${r.reporterName}',
+                                        style: tt.bodySmallStrong),
+                                    const SizedBox(height: 4),
+                                    Container(
+                                      width: double.infinity,
+                                      padding: const EdgeInsets.all(10),
+                                      decoration: BoxDecoration(
+                                        color: cs.errorContainer
+                                            .withValues(alpha: 0.35),
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
+                                      child: Text('Lý do: "${r.reason}"',
+                                          style: tt.bodyRegular),
+                                    ),
+                                    const SizedBox(height: 12),
+                                    Text('Nội dung đánh giá bị báo cáo:',
+                                        style: tt.captionMuted),
+                                    const SizedBox(height: 6),
+                                    Container(
+                                      width: double.infinity,
+                                      padding: const EdgeInsets.all(12),
+                                      decoration: BoxDecoration(
+                                        color: cs.surfaceContainerLow,
+                                        borderRadius: BorderRadius.circular(12),
+                                        border: Border.all(
+                                            color: cs.outlineVariant),
+                                      ),
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Row(
+                                            children: [
+                                              Text(
+                                                r.reviewCustomerName.isNotEmpty
+                                                    ? r.reviewCustomerName
+                                                    : 'Khách hàng',
+                                                style: tt.bodyStrong,
+                                              ),
+                                              const SizedBox(width: 8),
+                                              Row(
+                                                children: List.generate(
+                                                  r.reviewRating,
+                                                  (_) => Icon(
+                                                      Icons.star_rounded,
+                                                      size: 14,
+                                                      color:
+                                                          appColors.starRating),
+                                                ),
+                                              ),
+                                              const Spacer(),
+                                              if (r.shopName.isNotEmpty)
+                                                Text(r.shopName,
+                                                    style: tt.bodySmallPrimary),
+                                            ],
+                                          ),
+                                          const SizedBox(height: 6),
+                                          Text(
+                                            r.reviewComment.isNotEmpty
+                                                ? r.reviewComment
+                                                : '(Không có bình luận)',
+                                            style: tt.bodyRegular,
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    const SizedBox(height: 14),
+                                    Row(
+                                      mainAxisAlignment: MainAxisAlignment.end,
+                                      children: [
+                                        TextButton(
+                                          onPressed: () =>
+                                              _dismissReviewReport(r),
+                                          child: const Text('Bỏ qua'),
+                                        ),
+                                        const SizedBox(width: 8),
+                                        ElevatedButton.icon(
+                                          style: ElevatedButton.styleFrom(
+                                            backgroundColor: cs.error,
+                                            foregroundColor: cs.onError,
+                                          ),
+                                          onPressed: () => _deleteReview(r),
+                                          icon: const Icon(Icons.delete_rounded,
+                                              size: 16),
+                                          label: const Text('Xoá đánh giá'),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+                ],
+              ),
+      ),
+    );
+  }
+}
+
+/// Màn hình Quản lý Banner quảng cáo:
+/// Admin xem danh sách và Thêm 1 trong 3 loại:
+/// Loại 1: Banner cho quán (Admin chọn 1 quán, bấm vào ra chi tiết quán)
+/// Loại 2: Banner giảm giá (Admin chọn 1 mã giảm giá còn hiệu lực, bấm vào ra Trang nổi bật)
+/// Loại 3: Banner ảnh (Admin nhập ảnh, bấm vào không có hành động)
+class _AdminBannersScreen extends StatefulWidget {
+  final List<ShopEntity> activeShops;
+  final VoidCallback onChanged;
+
+  const _AdminBannersScreen({
+    required this.activeShops,
+    required this.onChanged,
+  });
+
+  @override
+  State<_AdminBannersScreen> createState() => _AdminBannersScreenState();
+}
+
+class _AdminBannersScreenState extends State<_AdminBannersScreen> {
+  List<BannerEntity> _banners = [];
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() => _loading = true);
+    final res = await sl<ShopRepository>().getAdminBanners();
+    if (!mounted) return;
+    setState(() {
+      _banners = res.data ?? [];
+      _loading = false;
+    });
+  }
+
+  Future<void> _toggleActive(BannerEntity banner) async {
+    final res = await sl<ShopRepository>().toggleBannerActive(banner.id);
+    if (!mounted) return;
+    res.fold(
+      onFailure: (f) => ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+            content: Text(f.message),
+            backgroundColor: context.colorScheme.error),
+      ),
+      onSuccess: (_) {
+        _load();
+        widget.onChanged();
+      },
+    );
+  }
+
+  Future<void> _confirmDelete(BannerEntity banner) async {
+    final cs = context.colorScheme;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dCtx) => AlertDialog(
+        title: const Text('Xoá banner này?'),
+        content: Text('Bạn có chắc muốn xoá banner "${banner.title}"?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dCtx, false),
+            child: const Text('Huỷ'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+                backgroundColor: cs.error, foregroundColor: cs.onError),
+            onPressed: () => Navigator.pop(dCtx, true),
+            child: const Text('Xoá'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final res = await sl<ShopRepository>().deleteBanner(banner.id);
+    if (!mounted) return;
+    res.fold(
+      onFailure: (f) => ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(f.message), backgroundColor: cs.error),
+      ),
+      onSuccess: (_) {
+        _load();
+        widget.onChanged();
+      },
+    );
+  }
+
+  Future<void> _openBannerEditor({BannerEntity? existing}) async {
+    final cs = context.colorScheme;
+    final tt = context.appTextStyles;
+
+    // Lấy danh sách mã giảm giá còn hiệu lực
+    final discountsRes = await sl<ShopRepository>().getDiscountCodes();
+    final now = DateTime.now();
+    final allDiscounts = discountsRes.data ?? const <DiscountCodeEntity>[];
+    final discountOptions = allDiscounts
+        .where(
+          (d) => d.isActiveAt(now) || d.id == existing?.discountCodeId,
+        )
+        .toList();
+
+    if (!mounted) return;
+
+    var bannerTitle = existing?.title ?? '';
+    var imageUrl = existing?.imageUrl ?? '';
+    var didSave = false;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: cs.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (sheetCtx) {
+        BannerType selectedType = existing?.type ?? BannerType.shop;
+        ShopEntity? selectedShop = widget.activeShops
+            .where((s) => s.id == existing?.shopId)
+            .firstOrNull;
+        selectedShop ??=
+            widget.activeShops.isNotEmpty ? widget.activeShops.first : null;
+        DiscountCodeEntity? selectedDiscount = discountOptions
+            .where((d) => d.id == existing?.discountCodeId)
+            .firstOrNull;
+        selectedDiscount ??=
+            discountOptions.isNotEmpty ? discountOptions.first : null;
+        bool submitting = false;
+        String? errorText;
+
+        return StatefulBuilder(
+          builder: (ctx, setModalState) {
+            final bottomInset = MediaQuery.of(ctx).viewInsets.bottom;
+
+            void submit() async {
+              if (!ctx.mounted || submitting) return;
+              setModalState(() {
+                errorText = null;
+                submitting = true;
+              });
+
+              Result<BannerEntity> res;
+              if (selectedType == BannerType.shop) {
+                if (selectedShop == null) {
+                  setModalState(() {
+                    errorText = 'Vui lòng chọn 1 quán';
+                    submitting = false;
+                  });
+                  return;
+                }
+                res = existing == null
+                    ? await sl<ShopRepository>().createBanner(
+                        type: BannerType.shop,
+                        shopId: selectedShop!.id,
+                        title: bannerTitle.trim().isNotEmpty
+                            ? bannerTitle.trim()
+                            : selectedShop!.name,
+                        imageUrl: selectedShop!.coverImageUrl.isNotEmpty
+                            ? selectedShop!.coverImageUrl
+                            : 'https://images.unsplash.com/photo-1585747860715-2ba37e788b70?w=1000&q=80',
+                      )
+                    : await sl<ShopRepository>().updateBanner(
+                        id: existing.id,
+                        title: bannerTitle,
+                        shopId: selectedShop!.id,
+                      );
+              } else if (selectedType == BannerType.discount) {
+                if (selectedDiscount == null) {
+                  setModalState(() {
+                    errorText = 'Vui lòng chọn 1 mã giảm giá còn hiệu lực';
+                    submitting = false;
+                  });
+                  return;
+                }
+                res = existing == null
+                    ? await sl<ShopRepository>().createBanner(
+                        type: BannerType.discount,
+                        discountCodeId: selectedDiscount!.id,
+                        title: bannerTitle.trim().isNotEmpty
+                            ? bannerTitle.trim()
+                            : selectedDiscount!.name,
+                      )
+                    : await sl<ShopRepository>().updateBanner(
+                        id: existing.id,
+                        title: bannerTitle,
+                        discountCodeId: selectedDiscount!.id,
+                      );
+              } else {
+                final url = imageUrl.trim();
+                if (url.isEmpty) {
+                  setModalState(() {
+                    errorText = 'Vui lòng chọn ảnh hoặc nhập URL ảnh';
+                    submitting = false;
+                  });
+                  return;
+                }
+                res = existing == null
+                    ? await sl<ShopRepository>().createBanner(
+                        type: BannerType.image,
+                        title: bannerTitle.trim().isNotEmpty
+                            ? bannerTitle.trim()
+                            : 'Banner quảng cáo',
+                        imageUrl: url,
+                      )
+                    : await sl<ShopRepository>().updateBanner(
+                        id: existing.id,
+                        title: bannerTitle,
+                        imageUrl: url,
+                      );
+              }
+
+              if (!mounted || !ctx.mounted) return;
+              res.fold(
+                onFailure: (f) {
+                  if (!ctx.mounted) return;
+                  setModalState(() {
+                    errorText = f.message;
+                    submitting = false;
+                  });
+                },
+                onSuccess: (_) {
+                  didSave = true;
+                  Navigator.pop(ctx);
+                },
+              );
+            }
+
+            return Padding(
+              padding: EdgeInsets.fromLTRB(20, 20, 20, 20 + bottomInset),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(Icons.add_photo_alternate_rounded,
+                            color: cs.primary),
+                        const SizedBox(width: 10),
+                        Text(
+                          existing == null
+                              ? 'Thêm Banner mới'
+                              : 'Chỉnh sửa Banner',
+                          style: tt.sectionTitle,
+                        ),
+                        const Spacer(),
+                        IconButton(
+                          onPressed: () => Navigator.pop(ctx),
+                          icon: const Icon(Icons.close_rounded),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    if (existing == null)
+                      Text('Chọn loại banner:', style: tt.bodyStrong),
+                    const SizedBox(height: 8),
+                    if (existing == null)
+                      SegmentedButton<BannerType>(
+                        segments: const [
+                          ButtonSegment(
+                            value: BannerType.shop,
+                            label: Text('Quán'),
+                            icon: Icon(Icons.storefront_rounded),
+                          ),
+                          ButtonSegment(
+                            value: BannerType.discount,
+                            label: Text('Giảm giá'),
+                            icon: Icon(Icons.local_offer_rounded),
+                          ),
+                          ButtonSegment(
+                            value: BannerType.image,
+                            label: Text('Ảnh'),
+                            icon: Icon(Icons.image_rounded),
+                          ),
+                        ],
+                        selected: {selectedType},
+                        onSelectionChanged: (set) {
+                          setModalState(() => selectedType = set.first);
+                        },
+                      )
+                    else
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          color: cs.primaryContainer,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Text(selectedType.label, style: tt.badgePrimary),
+                      ),
+                    const SizedBox(height: 16),
+
+                    // Chi tiết từng loại
+                    if (selectedType == BannerType.shop) ...[
+                      Text('Chọn quán hiển thị trên banner:',
+                          style: tt.captionMuted),
+                      const SizedBox(height: 6),
+                      if (widget.activeShops.isEmpty)
+                        Text('Hệ thống hiện chưa có quán nào đang hoạt động.',
+                            style: tt.bodySmallDanger)
+                      else
+                        DropdownButtonFormField<ShopEntity>(
+                          value: selectedShop,
+                          isExpanded: true,
+                          decoration: InputDecoration(
+                            border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(12)),
+                            contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 14, vertical: 12),
+                          ),
+                          items: widget.activeShops.map((s) {
+                            return DropdownMenuItem(
+                              value: s,
+                              child: Text('${s.name} (${s.address})',
+                                  overflow: TextOverflow.ellipsis),
+                            );
+                          }).toList(),
+                          onChanged: (val) {
+                            setModalState(() => selectedShop = val);
+                          },
+                        ),
+                      const SizedBox(height: 10),
+                      Text(
+                        '💡 Khi người dùng đăng nhập sẽ thấy banner quán này, bấm vào sẽ mở chi tiết quán.',
+                        style: tt.captionMuted,
+                      ),
+                    ] else if (selectedType == BannerType.discount) ...[
+                      Text('Chọn mã giảm giá còn hiệu lực:',
+                          style: tt.captionMuted),
+                      const SizedBox(height: 6),
+                      if (discountOptions.isEmpty)
+                        Text(
+                            'Không có mã giảm giá nào còn hiệu lực. Vui lòng tạo mã trước.',
+                            style: tt.bodySmallDanger)
+                      else
+                        DropdownButtonFormField<DiscountCodeEntity>(
+                          value: selectedDiscount,
+                          isExpanded: true,
+                          decoration: InputDecoration(
+                            border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(12)),
+                            contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 14, vertical: 12),
+                          ),
+                          items: discountOptions.map((d) {
+                            return DropdownMenuItem(
+                              value: d,
+                              child: Text('${d.name} (-${d.discountPercent}%)',
+                                  overflow: TextOverflow.ellipsis),
+                            );
+                          }).toList(),
+                          onChanged: (val) {
+                            setModalState(() => selectedDiscount = val);
+                          },
+                        ),
+                      const SizedBox(height: 10),
+                      Text(
+                        '💡 Người dùng bấm vào banner này sẽ được chuyển ngay đến Trang Nổi bật.',
+                        style: tt.captionMuted,
+                      ),
+                    ] else ...[
+                      SingleImagePickerField(
+                        key: ValueKey(
+                            'admin_banner_image_${existing?.id ?? 'new'}'),
+                        label: 'Ảnh banner (khung 3:4)',
+                        initialUrl: imageUrl,
+                        aspectRatio: 3 / 4,
+                        onChanged: (url) => imageUrl = url,
+                        hintText: 'Dán URL ảnh hoặc chọn ảnh trong thư viện',
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        '💡 Ảnh sẽ được căn chỉnh theo khung banner 3:4; bấm vào banner để xem.',
+                        style: tt.captionMuted,
+                      ),
+                    ],
+
+                    const SizedBox(height: 14),
+                    Text('Tiêu đề banner (tuỳ chọn):', style: tt.captionMuted),
+                    const SizedBox(height: 6),
+                    TextFormField(
+                      initialValue: bannerTitle,
+                      onChanged: (value) => bannerTitle = value,
+                      decoration: InputDecoration(
+                        hintText: 'Nhập tiêu đề hoặc để trống theo mặc định...',
+                        border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12)),
+                      ),
+                    ),
+
+                    if (errorText != null) ...[
+                      const SizedBox(height: 10),
+                      Text(errorText!, style: tt.bodySmallDanger),
+                    ],
+
+                    const SizedBox(height: 20),
+                    SizedBox(
+                      width: double.infinity,
+                      child: ElevatedButton.icon(
+                        onPressed: submitting ? null : submit,
+                        icon: submitting
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child:
+                                    CircularProgressIndicator(strokeWidth: 2))
+                            : const Icon(Icons.check_rounded),
+                        label: Text(
+                          existing == null
+                              ? 'Tạo & Đăng Banner'
+                              : 'Lưu thay đổi',
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+    if (!mounted) return;
+    await _load();
+    if (didSave && mounted) widget.onChanged();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = context.colorScheme;
+    final tt = context.appTextStyles;
+    final ac = context.appColors;
+
     return Scaffold(
       appBar: AppBar(
-        title: Text('Báo cáo quán (${_reports.length})'),
+        title: Text('Quản lý Banner (${_banners.length})'),
+        actions: [
+          IconButton(
+            tooltip: 'Thêm banner mới',
+            icon: const Icon(Icons.add_photo_alternate_rounded),
+            onPressed: () => _openBannerEditor(),
+          ),
+        ],
+      ),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () => _openBannerEditor(),
+        icon: const Icon(Icons.add_rounded),
+        label: const Text('Thêm banner'),
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
-          : _reports.isEmpty
+          : _banners.isEmpty
               ? Center(
-                  child: Text(
-                    'Hiện chưa có báo cáo nào từ người dùng.',
-                    style: tt.bodyMuted,
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Text(
+                      'Chưa có banner nào.\nBấm "Thêm banner" để chọn 1 trong 3 loại banner (Quán, Giảm giá, Ảnh).',
+                      textAlign: TextAlign.center,
+                      style: tt.bodyMuted,
+                    ),
                   ),
                 )
               : RefreshIndicator(
                   onRefresh: _load,
                   child: ListView.separated(
-                    padding: const EdgeInsets.all(16),
-                    itemCount: _reports.length,
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 88),
+                    itemCount: _banners.length,
                     separatorBuilder: (_, __) => const SizedBox(height: 12),
                     itemBuilder: (ctx, i) {
-                      final r = _reports[i];
-                      final reporterContact = [
-                        if (r.reporterEmail.trim().isNotEmpty)
-                          r.reporterEmail.trim(),
-                        if (r.reporterPhone.trim().isNotEmpty)
-                          r.reporterPhone.trim(),
-                      ].join(' • ');
-
+                      final b = _banners[i];
                       return Container(
-                        padding: const EdgeInsets.all(16),
+                        padding: const EdgeInsets.all(14),
                         decoration: BoxDecoration(
                           color: cs.surface,
                           borderRadius: BorderRadius.circular(16),
-                          boxShadow: appColors.cardShadow,
+                          boxShadow: ac.cardShadow,
+                          border: Border.all(
+                            color: b.isActive ? cs.primary : cs.outlineVariant,
+                          ),
                         ),
-                        child: Column(
+                        child: Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Row(
-                              children: [
-                                Icon(
-                                  Icons.flag_rounded,
-                                  color: cs.error,
-                                  size: 20,
+                            if (b.type == BannerType.discount)
+                              Container(
+                                width: 80,
+                                height: 70,
+                                decoration: BoxDecoration(
+                                  gradient: LinearGradient(
+                                    begin: Alignment.topLeft,
+                                    end: Alignment.bottomRight,
+                                    colors: [cs.inverseSurface, cs.primary],
+                                  ),
+                                  borderRadius: BorderRadius.circular(12),
                                 ),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Text(
-                                    'Báo cáo vi phạm',
-                                    style: tt.cardTitle,
+                                child: Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Icon(Icons.local_offer_rounded,
+                                        color: cs.onPrimary, size: 19),
+                                    const SizedBox(height: 3),
+                                    Text(
+                                      '-${b.discountPercent}%',
+                                      style: tt.badgePrimary.copyWith(
+                                        color: cs.onPrimary,
+                                        fontWeight: FontWeight.w900,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              )
+                            else
+                              ClipRRect(
+                                borderRadius: BorderRadius.circular(12),
+                                child: Image.network(
+                                  b.imageUrl,
+                                  width: 80,
+                                  height: 70,
+                                  fit: BoxFit.cover,
+                                  errorBuilder: (_, __, ___) => Container(
+                                    width: 80,
+                                    height: 70,
+                                    color: cs.surfaceContainerHighest,
+                                    child: Icon(
+                                        Icons.image_not_supported_rounded,
+                                        color: cs.onSurfaceVariant),
                                   ),
                                 ),
-                                Text(
-                                  AppFormatters.formatRelativeTime(r.createdAt),
-                                  style: tt.captionMuted,
-                                ),
-                              ],
-                            ),
-                            const Divider(height: 20),
-                            Text(
-                              'Người báo cáo',
-                              style: tt.captionMuted,
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              reporterContact.isNotEmpty
-                                  ? '${r.reporterName} ($reporterContact)'
-                                  : r.reporterName,
-                              style: tt.bodyStrong,
-                            ),
-                            const SizedBox(height: 10),
-                            Text(
-                              'Quán bị báo cáo',
-                              style: tt.captionMuted,
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              r.shopAddress.trim().isNotEmpty
-                                  ? '${r.shopName} • ${r.shopAddress}'
-                                  : r.shopName,
-                              style: tt.bodyStrong,
-                            ),
-                            const SizedBox(height: 10),
-                            Text(
-                              'Nội dung báo cáo',
-                              style: tt.captionMuted,
-                            ),
-                            const SizedBox(height: 4),
-                            Container(
-                              width: double.infinity,
-                              padding: const EdgeInsets.all(12),
-                              decoration: BoxDecoration(
-                                color: cs.errorContainer.withValues(alpha: 0.45),
-                                borderRadius: BorderRadius.circular(12),
                               ),
-                              child: Text(
-                                r.reason,
-                                style: tt.bodyRegular,
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 8, vertical: 3),
+                                        decoration: BoxDecoration(
+                                          color: b.type == BannerType.shop
+                                              ? cs.primaryContainer
+                                              : b.type == BannerType.discount
+                                                  ? ac.warningContainer
+                                                  : cs.secondaryContainer,
+                                          borderRadius:
+                                              BorderRadius.circular(8),
+                                        ),
+                                        child: Text(
+                                          b.type.label,
+                                          style: b.type == BannerType.shop
+                                              ? tt.badgePrimary
+                                              : b.type == BannerType.discount
+                                                  ? tt.badgeWarning
+                                                  : tt.badgeSecondary,
+                                        ),
+                                      ),
+                                      const Spacer(),
+                                      Switch(
+                                        value: b.isActive,
+                                        onChanged: (_) => _toggleActive(b),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    b.title,
+                                    style: tt.cardTitle,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                  if (b.type == BannerType.shop &&
+                                      b.shopName != null &&
+                                      b.shopName!.isNotEmpty) ...[
+                                    const SizedBox(height: 2),
+                                    Text('Quán: ${b.shopName}',
+                                        style: tt.bodySmallPrimary),
+                                  ] else if (b.type == BannerType.discount &&
+                                      b.discountName.isNotEmpty) ...[
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      'Ưu đãi: ${b.discountName} (-${b.discountPercent}%)',
+                                      style: tt.bodySmallDanger,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                    if (b.discountCode.isNotEmpty)
+                                      Text('Mã: ${b.discountCode}',
+                                          style: tt.captionMuted),
+                                    if (b.discountStartAt != null ||
+                                        b.discountEndAt != null)
+                                      Text(
+                                        'Thời hạn: ${b.discountStartAt == null ? '—' : AppFormatters.formatDateDdMmYyyy(b.discountStartAt!)} – ${b.discountEndAt == null ? '—' : AppFormatters.formatDateDdMmYyyy(b.discountEndAt!)}',
+                                        style: tt.captionMuted,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                  ],
+                                  const SizedBox(height: 6),
+                                  Row(
+                                    children: [
+                                      Text(
+                                        b.isActive ? 'Đang hiển thị' : 'Đã tắt',
+                                        style: b.isActive
+                                            ? tt.bodySmallPrimary
+                                            : tt.captionMuted,
+                                      ),
+                                      const Spacer(),
+                                      IconButton(
+                                        tooltip: 'Chỉnh sửa banner',
+                                        icon: Icon(
+                                          Icons.edit_outlined,
+                                          color: cs.primary,
+                                          size: 20,
+                                        ),
+                                        onPressed: () =>
+                                            _openBannerEditor(existing: b),
+                                      ),
+                                      IconButton(
+                                        tooltip: 'Xoá banner',
+                                        icon: Icon(Icons.delete_outline_rounded,
+                                            color: cs.error, size: 20),
+                                        onPressed: () => _confirmDelete(b),
+                                      ),
+                                    ],
+                                  ),
+                                ],
                               ),
                             ),
                           ],
@@ -2053,8 +2960,7 @@ class _AdminDiscountsScreenState extends State<_AdminDiscountsScreen> {
                 nextPctErr = 'Phần trăm giảm giá phải từ 1% đến 90%.';
               }
               if (!endAt.isAfter(startAt)) {
-                nextDateErr =
-                    'Thời gian kết thúc phải sau thời gian bắt đầu.';
+                nextDateErr = 'Thời gian kết thúc phải sau thời gian bắt đầu.';
               }
 
               setSheetState(() {
@@ -2146,7 +3052,8 @@ class _AdminDiscountsScreenState extends State<_AdminDiscountsScreen> {
                             decoration: const InputDecoration(
                               labelText: 'Mã code (tùy chọn)',
                               hintText: 'VD: VIP15',
-                              prefixIcon: Icon(Icons.confirmation_number_outlined),
+                              prefixIcon:
+                                  Icon(Icons.confirmation_number_outlined),
                             ),
                           ),
                         ),
@@ -2316,9 +3223,7 @@ class _AdminDiscountsScreenState extends State<_AdminDiscountsScreen> {
                         borderRadius: BorderRadius.circular(14),
                         boxShadow: ac.cardShadow,
                         border: Border.all(
-                          color: isActiveNow
-                              ? cs.primary
-                              : cs.outlineVariant,
+                          color: isActiveNow ? cs.primary : cs.outlineVariant,
                         ),
                       ),
                       child: Row(

@@ -90,6 +90,12 @@ export class BookingEntity {
   @Column({ name: 'completed_at', type: 'timestamptz', nullable: true })
   completedAt?: Date | null;
 
+  @Column({ name: 'barber_rating', type: 'int', nullable: true })
+  barberRating?: number | null;
+
+  @Column({ name: 'barber_rated_at', type: 'timestamptz', nullable: true })
+  barberRatedAt?: Date | null;
+
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt!: Date;
 }

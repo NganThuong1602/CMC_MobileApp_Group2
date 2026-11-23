@@ -355,6 +355,7 @@ export class ShopsService implements OnModuleInit, OnModuleDestroy {
         isActive: b.isActive,
         bio: b.bio,
         rating: b.rating,
+        ratingCount: b.ratingCount,
       })),
       reviews: reviews.map((r) => ({
         id: r.id,
@@ -401,42 +402,46 @@ export class ShopsService implements OnModuleInit, OnModuleDestroy {
     }
 
     const existingOwned = await this.shopRepo.findOne({ where: { ownerId } });
-    if (existingOwned) {
+    const isResubmitting = Boolean(existingOwned && existingOwned.isRejected);
+    if (existingOwned && !isResubmitting) {
       throw new ConflictException(
         'Mỗi tài khoản chỉ được đăng ký tối đa 1 quán!',
       );
     }
 
-    const paidTxs = await this.txRepo.find({
-      where: {
-        userId: ownerId,
-        type: TransactionType.REGISTER_SHOP,
-        status: TransactionStatus.SUCCESS,
-      },
-      order: { paidAt: 'DESC', createdAt: 'DESC' },
-    });
+    let validTx: TransactionEntity | undefined;
+    if (!isResubmitting) {
+      const paidTxs = await this.txRepo.find({
+        where: {
+          userId: ownerId,
+          type: TransactionType.REGISTER_SHOP,
+          status: TransactionStatus.SUCCESS,
+        },
+        order: { paidAt: 'DESC', createdAt: 'DESC' },
+      });
 
-    const validTx = dto.paymentCode
-      ? paidTxs.find(
-          (t) =>
-            t.paymentCode === dto.paymentCode &&
-            t.metadataJson?.consumed !== true &&
-            t.metadataJson?.rejected !== true &&
-            !('shopId' in (t.metadataJson ?? {})) &&
-            !t.shopId,
-        )
-      : paidTxs.find(
-          (t) =>
-            t.metadataJson?.consumed !== true &&
-            t.metadataJson?.rejected !== true &&
-            !('shopId' in (t.metadataJson ?? {})) &&
-            !t.shopId,
+      validTx = dto.paymentCode
+        ? paidTxs.find(
+            (t) =>
+              t.paymentCode === dto.paymentCode &&
+              t.metadataJson?.consumed !== true &&
+              t.metadataJson?.rejected !== true &&
+              !('shopId' in (t.metadataJson ?? {})) &&
+              !t.shopId,
+          )
+        : paidTxs.find(
+            (t) =>
+              t.metadataJson?.consumed !== true &&
+              t.metadataJson?.rejected !== true &&
+              !('shopId' in (t.metadataJson ?? {})) &&
+              !t.shopId,
+          );
+
+      if (!validTx) {
+        throw new BadRequestException(
+          'Bạn cần hoàn tất thanh toán gói đăng ký quán qua SePay trước khi gửi thông tin quán!',
         );
-
-    if (!validTx) {
-      throw new BadRequestException(
-        'Bạn cần hoàn tất thanh toán gói đăng ký quán qua SePay trước khi gửi thông tin quán!',
-      );
+      }
     }
 
     const cleanName = dto.name?.trim() ?? '';
@@ -451,7 +456,9 @@ export class ShopsService implements OnModuleInit, OnModuleDestroy {
 
     const allShops = await this.shopRepo.find();
     const dupName = allShops.find(
-      (s) => s.name.trim().toLowerCase() === cleanName.toLowerCase(),
+      (s) =>
+        s.name.trim().toLowerCase() === cleanName.toLowerCase() &&
+        (!isResubmitting || s.id !== existingOwned?.id),
     );
     if (dupName) {
       throw new ConflictException(
@@ -459,7 +466,9 @@ export class ShopsService implements OnModuleInit, OnModuleDestroy {
       );
     }
     const dupAddress = allShops.find(
-      (s) => s.address.trim().toLowerCase() === cleanAddress.toLowerCase(),
+      (s) =>
+        s.address.trim().toLowerCase() === cleanAddress.toLowerCase() &&
+        (!isResubmitting || s.id !== existingOwned?.id),
     );
     if (dupAddress) {
       throw new ConflictException(
@@ -467,10 +476,11 @@ export class ShopsService implements OnModuleInit, OnModuleDestroy {
       );
     }
 
-    const plan =
-      validTx.packagePlan ??
-      (validTx.metadataJson?.packagePlan as ShopPackagePlan | undefined) ??
-      ShopPackagePlan.MEMBER_MONTHLY;
+    const plan = isResubmitting
+      ? (existingOwned?.subscriptionPlan ?? ShopPackagePlan.MEMBER_MONTHLY)
+      : (validTx?.packagePlan ??
+        (validTx?.metadataJson?.packagePlan as ShopPackagePlan | undefined) ??
+        ShopPackagePlan.MEMBER_MONTHLY);
     const meta = SHOP_PACKAGE_CONFIG[plan] ?? SHOP_PACKAGE_CONFIG[ShopPackagePlan.MEMBER_MONTHLY];
 
     const cleanCover = dto.coverUrl?.trim() || dto.storefrontImageUrl?.trim() || undefined;
@@ -484,42 +494,70 @@ export class ShopsService implements OnModuleInit, OnModuleDestroy {
       ),
     );
 
-    const shop = await this.shopRepo.save(
-      this.shopRepo.create({
-        ownerId,
-        name: cleanName,
-        address: cleanAddress,
-        phone: cleanPhone,
-        openTime: dto.openTime || '08:30',
-        closeTime: dto.closeTime || '20:30',
-        description: dto.description?.trim() ?? '',
-        coverUrl: cleanCover,
-        galleryUrls: mergedGallery,
-        latitude: Number(dto.latitude) || 20.9768,
-        longitude: Number(dto.longitude) || 105.7724,
-        rating: 0,
-        reviewCount: 0,
-        isActive: false,
-        subscriptionPlan: plan,
-        isCooperation: meta.isCooperation,
-        subscriptionExpiresAt: null,
-        highlightExpiresAt: null,
-        applicantFullName: dto.applicantFullName?.trim() || user.fullName,
-        cccdFrontUrl: dto.cccdFrontUrl?.trim() || undefined,
-        cccdBackUrl: dto.cccdBackUrl?.trim() || undefined,
-        storefrontImageUrl: cleanStorefront,
-        priceListImageUrl: cleanPriceList,
-        businessLicenseUrl: dto.businessLicenseUrl?.trim() || undefined,
-      }),
-    );
+    let shop: ShopEntity;
+    if (isResubmitting && existingOwned) {
+      existingOwned.name = cleanName;
+      existingOwned.address = cleanAddress;
+      existingOwned.phone = cleanPhone;
+      existingOwned.openTime = dto.openTime || existingOwned.openTime || '08:30';
+      existingOwned.closeTime = dto.closeTime || existingOwned.closeTime || '20:30';
+      existingOwned.description = dto.description?.trim() ?? existingOwned.description;
+      existingOwned.coverUrl = cleanCover ?? existingOwned.coverUrl;
+      existingOwned.galleryUrls = mergedGallery.length > 0 ? mergedGallery : existingOwned.galleryUrls;
+      existingOwned.latitude = Number(dto.latitude) || existingOwned.latitude;
+      existingOwned.longitude = Number(dto.longitude) || existingOwned.longitude;
+      existingOwned.applicantFullName = dto.applicantFullName?.trim() || user.fullName;
+      existingOwned.cccdFrontUrl = dto.cccdFrontUrl?.trim() || existingOwned.cccdFrontUrl;
+      existingOwned.cccdBackUrl = dto.cccdBackUrl?.trim() || existingOwned.cccdBackUrl;
+      existingOwned.storefrontImageUrl = cleanStorefront ?? existingOwned.storefrontImageUrl;
+      existingOwned.priceListImageUrl = cleanPriceList ?? existingOwned.priceListImageUrl;
+      existingOwned.businessLicenseUrl = dto.businessLicenseUrl?.trim() || existingOwned.businessLicenseUrl;
+      existingOwned.isRejected = false;
+      existingOwned.rejectionReason = null;
+      existingOwned.isActive = false;
+      shop = await this.shopRepo.save(existingOwned);
+    } else {
+      shop = await this.shopRepo.save(
+        this.shopRepo.create({
+          ownerId,
+          name: cleanName,
+          address: cleanAddress,
+          phone: cleanPhone,
+          openTime: dto.openTime || '08:30',
+          closeTime: dto.closeTime || '20:30',
+          description: dto.description?.trim() ?? '',
+          coverUrl: cleanCover,
+          galleryUrls: mergedGallery,
+          latitude: Number(dto.latitude) || 20.9768,
+          longitude: Number(dto.longitude) || 105.7724,
+          rating: 0,
+          reviewCount: 0,
+          isActive: false,
+          isRejected: false,
+          rejectionReason: null,
+          subscriptionPlan: plan,
+          isCooperation: meta.isCooperation,
+          subscriptionExpiresAt: null,
+          highlightExpiresAt: null,
+          applicantFullName: dto.applicantFullName?.trim() || user.fullName,
+          cccdFrontUrl: dto.cccdFrontUrl?.trim() || undefined,
+          cccdBackUrl: dto.cccdBackUrl?.trim() || undefined,
+          storefrontImageUrl: cleanStorefront,
+          priceListImageUrl: cleanPriceList,
+          businessLicenseUrl: dto.businessLicenseUrl?.trim() || undefined,
+        }),
+      );
 
-    validTx.shopId = shop.id;
-    validTx.metadataJson = {
-      ...(validTx.metadataJson ?? {}),
-      consumed: true,
-      shopId: shop.id,
-    };
-    await this.txRepo.save(validTx);
+      if (validTx) {
+        validTx.shopId = shop.id;
+        validTx.metadataJson = {
+          ...(validTx.metadataJson ?? {}),
+          consumed: true,
+          shopId: shop.id,
+        };
+        await this.txRepo.save(validTx);
+      }
+    }
 
     const admins = await this.userRepo.find({
       where: { role: UserRole.ADMIN },
@@ -554,7 +592,7 @@ export class ShopsService implements OnModuleInit, OnModuleDestroy {
       throw new ForbiddenException('Chỉ Admin mới có quyền xem danh sách duyệt quán');
     }
     const list = await this.shopRepo.find({
-      where: { isActive: false },
+      where: { isActive: false, isRejected: false },
       relations: ['owner'],
       order: { createdAt: 'DESC' },
     });
@@ -760,23 +798,35 @@ export class ShopsService implements OnModuleInit, OnModuleDestroy {
     const wasActive = shop.isActive;
     const shopName = shop.name;
     const cleanReason = reason?.trim() ?? '';
+    if (wasActive && cleanReason.length === 0) {
+      throw new BadRequestException(
+        'Vui lòng nhập ghi chú lý do xoá quán để thông báo cho quản lý',
+      );
+    }
 
     if (!wasActive) {
-      const regTxs = await this.txRepo.find({
-        where: { userId: shop.ownerId, type: TransactionType.REGISTER_SHOP },
+      shop.isActive = false;
+      shop.isRejected = true;
+      shop.rejectionReason = cleanReason || 'Thông tin chưa đạt yêu cầu của hệ thống';
+      await this.shopRepo.save(shop);
+
+      const rejectBody = cleanReason
+        ? `Yêu cầu đăng ký mở quán "${shopName}" chưa được Admin phê duyệt.\nLý do từ chối: "${cleanReason}"`
+        : `Yêu cầu đăng ký mở quán "${shopName}" chưa được Admin phê duyệt.`;
+
+      await this.notificationsService.createAndPush({
+        recipientId: shop.ownerId,
+        title: `Yêu cầu mở quán "${shopName}" đã bị từ chối`,
+        body: rejectBody,
+        type: NotificationType.SHOP_APPROVAL,
+        metadata: {
+          shopId,
+          approved: false,
+          ...(cleanReason ? { rejectionReason: cleanReason } : {}),
+        },
       });
-      for (const tx of regTxs) {
-        if (tx.shopId === shop.id || !tx.shopId) {
-          tx.shopId = null;
-          tx.metadataJson = {
-            ...(tx.metadataJson ?? {}),
-            consumed: true,
-            rejected: true,
-            rejectedShopId: shop.id,
-          };
-          await this.txRepo.save(tx);
-        }
-      }
+
+      return { deleted: true, rejected: true, id: shopId };
     }
 
     const rejectBody = cleanReason
@@ -789,12 +839,13 @@ export class ShopsService implements OnModuleInit, OnModuleDestroy {
         ? `Quán "${shopName}" đã bị xoá khỏi hệ thống`
         : `Yêu cầu mở quán "${shopName}" đã bị từ chối`,
       wasActive
-        ? `Admin hệ thống đã gỡ quán "${shopName}". Tài khoản của bạn đã chuyển về vai trò Khách hàng.`
+        ? `Quán của bạn đã bị xoá do: ${cleanReason}. Tài khoản của bạn đã chuyển về vai trò Khách hàng.`
         : rejectBody,
       NotificationType.SHOP_APPROVAL,
       {
         shopId,
         approved: false,
+        shopDeleted: wasActive,
         ...(cleanReason ? { rejectionReason: cleanReason } : {}),
       },
     );

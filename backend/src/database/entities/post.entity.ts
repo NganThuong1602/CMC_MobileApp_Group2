@@ -3,6 +3,7 @@ import {
   CreateDateColumn,
   Entity,
   JoinColumn,
+  Index,
   ManyToOne,
   OneToMany,
   PrimaryGeneratedColumn,
@@ -29,6 +30,33 @@ export class PostEntity {
 
   @OneToMany(() => PostCommentEntity, (cmt) => cmt.post)
   comments?: PostCommentEntity[];
+
+  @OneToMany(() => PostLikeEntity, (like) => like.post)
+  likes?: PostLikeEntity[];
+
+  @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
+  createdAt!: Date;
+}
+
+@Entity('post_likes')
+@Index(['postId', 'userId'], { unique: true })
+export class PostLikeEntity {
+  @PrimaryGeneratedColumn('uuid')
+  id!: string;
+
+  @Column({ name: 'post_id' })
+  postId!: string;
+
+  @ManyToOne(() => PostEntity, (post) => post.likes, { onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'post_id' })
+  post!: PostEntity;
+
+  @Column({ name: 'user_id' })
+  userId!: string;
+
+  @ManyToOne(() => UserEntity, { onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'user_id' })
+  user!: UserEntity;
 
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt!: Date;

@@ -308,7 +308,7 @@ export class BookingsService {
       title: `Lịch đặt mới (${allocation.label}: ${this.formatHhMm(start)} - ${this.formatHhMm(end)})`,
       body: `Bạn có khách đặt lịch ngày ${dto.bookingDate} tại ${shop.name}.`,
       type: NotificationType.BOOKING,
-      metadata: { bookingId: saved.id },
+      metadata: { bookingId: saved.id, bookingDate: dto.bookingDate },
     });
 
     return saved;
@@ -336,6 +336,50 @@ export class BookingsService {
     }
     bk.status = BookingStatus.CANCELLED;
     return this.bookingRepo.save(bk);
+  }
+
+  async rateBarberBooking(
+    bookingId: string,
+    customerId: string,
+    rating: number,
+  ) {
+    if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
+      throw new BadRequestException('Số sao đánh giá phải từ 1 đến 5');
+    }
+    const booking = await this.bookingRepo.findOne({
+      where: { id: bookingId },
+    });
+    if (!booking) throw new NotFoundException('Không tìm thấy lịch đặt');
+    if (booking.customerId !== customerId) {
+      throw new ForbiddenException('Bạn không có quyền đánh giá lịch này');
+    }
+    if (booking.status !== BookingStatus.COMPLETED) {
+      throw new BadRequestException('Chỉ có thể đánh giá lịch đã hoàn thành');
+    }
+    if (booking.barberRating != null) {
+      throw new ConflictException('Bạn đã đánh giá Barber cho lịch này rồi');
+    }
+
+    booking.barberRating = rating;
+    booking.barberRatedAt = new Date();
+    await this.bookingRepo.save(booking);
+
+    const aggregate = await this.bookingRepo
+      .createQueryBuilder('booking')
+      .select('AVG(booking.barberRating)', 'average')
+      .addSelect('COUNT(booking.barberRating)', 'count')
+      .where('booking.barberId = :barberId', { barberId: booking.barberId })
+      .andWhere('booking.status = :status', {
+        status: BookingStatus.COMPLETED,
+      })
+      .andWhere('booking.barberRating IS NOT NULL')
+      .getRawOne<{ average: string | null; count: string }>();
+
+    await this.barberRepo.update(booking.barberId, {
+      rating: Number(aggregate?.average ?? 0),
+      ratingCount: Number(aggregate?.count ?? 0),
+    });
+    return booking;
   }
 
   /**
@@ -407,6 +451,16 @@ export class BookingsController {
   @UseGuards(JwtAuthGuard)
   cancel(@Param('id') id: string, @CurrentUser() user: UserEntity) {
     return this.service.cancelBooking(id, user.id);
+  }
+
+  @Post(':id/rating')
+  @UseGuards(JwtAuthGuard)
+  rateBarber(
+    @Param('id') id: string,
+    @CurrentUser() user: UserEntity,
+    @Body() body: { rating: number },
+  ) {
+    return this.service.rateBarberBooking(id, user.id, Number(body?.rating));
   }
 
   @Post(':id/confirm-paid')

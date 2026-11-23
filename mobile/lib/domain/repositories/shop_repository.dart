@@ -1,8 +1,10 @@
 import '../../core/enums/app_enums.dart';
 import '../../core/utils/result.dart';
+import '../entities/banner_entity.dart';
 import '../entities/barber_entity.dart';
 import '../entities/finance_entities.dart';
 import '../entities/payment_transaction_entity.dart';
+import '../entities/review_report_entity.dart';
 import '../entities/service_entity.dart';
 import '../entities/shop_entity.dart';
 
@@ -138,5 +140,43 @@ abstract class ShopRepository {
   Future<Result<List<ShopReportEntity>>> getAdminShopReports();
 
   Future<Result<void>> markAdminShopReportsSeen();
+
+  Future<Result<List<BannerEntity>>> getActiveBanners();
+
+  Future<Result<List<BannerEntity>>> getAdminBanners();
+
+  Future<Result<BannerEntity>> createBanner({
+    required BannerType type,
+    String? title,
+    String? imageUrl,
+    String? shopId,
+    String? discountCodeId,
+    int? displayOrder,
+  });
+
+  Future<Result<BannerEntity>> updateBanner({
+    required String id,
+    String? title,
+    String? imageUrl,
+    String? shopId,
+    String? discountCodeId,
+  });
+
+  Future<Result<BannerEntity>> toggleBannerActive(String id);
+
+  Future<Result<void>> deleteBanner(String id);
+
+  Future<Result<void>> reportReview({
+    required String reviewId,
+    required String reason,
+  });
+
+  Future<Result<List<ReviewReportEntity>>> getAdminReviewReports();
+
+  Future<Result<void>> markAdminReviewReportsSeen();
+
+  Future<Result<void>> deleteReviewByAdmin(String reviewId);
+
+  Future<Result<void>> dismissReviewReport(String reportId);
 }
 

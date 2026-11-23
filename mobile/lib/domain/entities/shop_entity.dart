@@ -38,6 +38,8 @@ class ShopEntity extends Equatable {
   final String storefrontImageUrl;
   final String priceListImageUrl;
   final String businessLicenseUrl;
+  final bool isRejected;
+  final String rejectionReason;
 
   const ShopEntity({
     required this.id,
@@ -76,6 +78,8 @@ class ShopEntity extends Equatable {
     this.storefrontImageUrl = '',
     this.priceListImageUrl = '',
     this.businessLicenseUrl = '',
+    this.isRejected = false,
+    this.rejectionReason = '',
   });
 
   bool get hasRating => reviewCount > 0 && rating > 0;
@@ -130,6 +134,8 @@ class ShopEntity extends Equatable {
     String? storefrontImageUrl,
     String? priceListImageUrl,
     String? businessLicenseUrl,
+    bool? isRejected,
+    String? rejectionReason,
   }) {
     return ShopEntity(
       id: id ?? this.id,
@@ -170,6 +176,8 @@ class ShopEntity extends Equatable {
       storefrontImageUrl: storefrontImageUrl ?? this.storefrontImageUrl,
       priceListImageUrl: priceListImageUrl ?? this.priceListImageUrl,
       businessLicenseUrl: businessLicenseUrl ?? this.businessLicenseUrl,
+      isRejected: isRejected ?? this.isRejected,
+      rejectionReason: rejectionReason ?? this.rejectionReason,
     );
   }
 

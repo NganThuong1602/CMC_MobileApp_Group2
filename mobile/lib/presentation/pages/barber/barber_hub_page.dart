@@ -24,7 +24,16 @@ import '../../widgets/barbersmart_header.dart';
 ///   2. `Tư vấn khách hàng` (Group Chat Socket.IO với khách hàng)
 ///   3. `Thu nhập` (Lương cứng + 10% hoa hồng từ đơn COMPLETED + Ngày nhận lương dự kiến)
 class BarberHubPage extends StatefulWidget {
-  const BarberHubPage({super.key});
+  final String? initialScheduleDate;
+  final String? initialBookingId;
+  final String? scheduleNavigationToken;
+
+  const BarberHubPage({
+    super.key,
+    this.initialScheduleDate,
+    this.initialBookingId,
+    this.scheduleNavigationToken,
+  });
 
   @override
   State<BarberHubPage> createState() => _BarberHubPageState();
@@ -34,11 +43,20 @@ class _BarberHubPageState extends State<BarberHubPage> {
   BarberEntity? _barber;
   ShopEntity? _shop;
   bool _loading = true;
+  String? _lastHandledScheduleToken;
 
   @override
   void initState() {
     super.initState();
     _loadBarberInfo();
+  }
+
+  @override
+  void didUpdateWidget(covariant BarberHubPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.scheduleNavigationToken != oldWidget.scheduleNavigationToken) {
+      _openRequestedSchedule();
+    }
   }
 
   Future<void> _loadBarberInfo() async {
@@ -56,7 +74,34 @@ class _BarberHubPageState extends State<BarberHubPage> {
         _shop = shop;
         _loading = false;
       });
+      _openRequestedSchedule();
     }
+  }
+
+  void _openRequestedSchedule() {
+    final token = widget.scheduleNavigationToken;
+    final date = DateTime.tryParse(widget.initialScheduleDate ?? '');
+    if (!mounted ||
+        _barber == null ||
+        token == null ||
+        token.isEmpty ||
+        date == null ||
+        token == _lastHandledScheduleToken) {
+      return;
+    }
+    _lastHandledScheduleToken = token;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => _BarberScheduleScreen(
+            barber: _barber!,
+            initialDate: date,
+            initialBookingId: widget.initialBookingId,
+          ),
+        ),
+      );
+    });
   }
 
   @override
@@ -75,9 +120,7 @@ class _BarberHubPageState extends State<BarberHubPage> {
               onNotificationTap: () async {
                 await context.push('/notifications');
                 if (context.mounted) {
-                  context
-                      .read<ShopDiscoveryCubit>()
-                      .loadAll(userId: user?.id);
+                  context.read<ShopDiscoveryCubit>().loadAll(userId: user?.id);
                 }
               },
               onProfileSocialTap: () => context.push('/profile-social'),
@@ -280,39 +323,88 @@ class _BarberHubPageState extends State<BarberHubPage> {
 
 class _BarberScheduleScreen extends StatefulWidget {
   final BarberEntity barber;
-  const _BarberScheduleScreen({required this.barber});
+  final DateTime? initialDate;
+  final String? initialBookingId;
+
+  const _BarberScheduleScreen({
+    required this.barber,
+    this.initialDate,
+    this.initialBookingId,
+  });
 
   @override
   State<_BarberScheduleScreen> createState() => _BarberScheduleScreenState();
 }
 
 class _BarberScheduleScreenState extends State<_BarberScheduleScreen> {
-  DateTime _selectedDate = DateTime.now();
+  late DateTime _selectedDate;
   List<MonthlyBookingHeatDay> _heatmap = [];
   List<BookingEntity> _dayBookings = [];
+  String? _autoOpenedBookingId;
+  int _requestVersion = 0;
 
   @override
   void initState() {
     super.initState();
+    _selectedDate = widget.initialDate ?? DateTime.now();
     _loadData();
   }
 
   Future<void> _loadData() async {
+    final requestVersion = ++_requestVersion;
+    final selectedDate = _selectedDate;
     final hmRes = await sl<BarberRepository>().getMonthlyHeatmap(
       barberId: widget.barber.id,
-      year: _selectedDate.year,
-      month: _selectedDate.month,
+      year: selectedDate.year,
+      month: selectedDate.month,
     );
     final dayRes = await sl<BarberRepository>().getBarberDayBookings(
       barberId: widget.barber.id,
-      date: _selectedDate,
+      date: selectedDate,
     );
-    if (mounted) {
-      setState(() {
-        _heatmap = hmRes.data ?? [];
-        _dayBookings = dayRes.data ?? [];
-      });
+    if (!mounted || requestVersion != _requestVersion) return;
+    final bookings = dayRes.data ?? [];
+    setState(() {
+      _heatmap = hmRes.data ?? [];
+      _dayBookings = bookings;
+    });
+    final targetId = widget.initialBookingId;
+    if (targetId != null && targetId != _autoOpenedBookingId) {
+      final matches = bookings.where((booking) => booking.id == targetId);
+      if (matches.isNotEmpty) {
+        _autoOpenedBookingId = targetId;
+        final target = matches.first;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _showCustomerBookingDetail(target);
+        });
+      }
     }
+  }
+
+  void _changeMonth(int delta) {
+    final nextMonth = DateTime(_selectedDate.year, _selectedDate.month + delta);
+    final lastDay = DateTime(nextMonth.year, nextMonth.month + 1, 0).day;
+    setState(() {
+      _selectedDate = DateTime(
+        nextMonth.year,
+        nextMonth.month,
+        _selectedDate.day.clamp(1, lastDay).toInt(),
+      );
+    });
+    _loadData();
+  }
+
+  Future<void> _pickMonthAndYear() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _selectedDate,
+      firstDate: DateTime(2010),
+      lastDate: DateTime(2040, 12, 31),
+      helpText: 'Chọn tháng và năm cần xem',
+    );
+    if (picked == null || !mounted) return;
+    setState(() => _selectedDate = picked);
+    _loadData();
   }
 
   void _showCustomerBookingDetail(BookingEntity booking) {
@@ -412,6 +504,23 @@ class _BarberScheduleScreenState extends State<_BarberScheduleScreen> {
 
     return Scaffold(
       appBar: AppBar(
+        actions: [
+          IconButton(
+            tooltip: 'Tháng trước',
+            onPressed: () => _changeMonth(-1),
+            icon: const Icon(Icons.chevron_left_rounded),
+          ),
+          IconButton(
+            tooltip: 'Chọn tháng và năm',
+            onPressed: _pickMonthAndYear,
+            icon: const Icon(Icons.calendar_month_rounded),
+          ),
+          IconButton(
+            tooltip: 'Tháng sau',
+            onPressed: () => _changeMonth(1),
+            icon: const Icon(Icons.chevron_right_rounded),
+          ),
+        ],
         title: Text(
           'Lịch tháng ${_selectedDate.month}/${_selectedDate.year}',
         ),
@@ -445,7 +554,9 @@ class _BarberScheduleScreenState extends State<_BarberScheduleScreen> {
                   itemCount: _heatmap.length,
                   itemBuilder: (ctx, i) {
                     final h = _heatmap[i];
-                    final isSelected = h.date.day == _selectedDate.day;
+                    final isSelected = h.date.year == _selectedDate.year &&
+                        h.date.month == _selectedDate.month &&
+                        h.date.day == _selectedDate.day;
                     final hasCustomer = h.totalBookings > 0;
                     return GestureDetector(
                       onTap: () {

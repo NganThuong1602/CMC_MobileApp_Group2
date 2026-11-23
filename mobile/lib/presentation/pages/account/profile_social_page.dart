@@ -18,10 +18,12 @@ import '../../widgets/image_picker_widgets.dart';
 /// - Hỗ trợ xem trang cá nhân của người khác khi truyền `targetUserId` (VD: chạm vào Barber trong chi tiết quán).
 class ProfileSocialPage extends StatefulWidget {
   final String? targetUserId;
+  final String? targetPostId;
 
   const ProfileSocialPage({
     super.key,
     this.targetUserId,
+    this.targetPostId,
   });
 
   @override
@@ -29,7 +31,9 @@ class ProfileSocialPage extends StatefulWidget {
 }
 
 class _ProfileSocialPageState extends State<ProfileSocialPage> {
+  final GlobalKey _targetPostKey = GlobalKey();
   List<PostEntity> _posts = [];
+  final Set<String> _likingPostIds = {};
   UserEntity? _viewedUser;
   bool _loading = true;
 
@@ -44,7 +48,8 @@ class _ProfileSocialPageState extends State<ProfileSocialPage> {
   @override
   void didUpdateWidget(covariant ProfileSocialPage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.targetUserId != widget.targetUserId) {
+    if (oldWidget.targetUserId != widget.targetUserId ||
+        oldWidget.targetPostId != widget.targetPostId) {
       _loadProfileAndPosts();
     }
   }
@@ -71,11 +76,117 @@ class _ProfileSocialPageState extends State<ProfileSocialPage> {
     final postsRes =
         await sl<SocialRepository>().getFeedPosts(authorId: targetId);
     if (!mounted) return;
+    final posts = List<PostEntity>.from(postsRes.data ?? const <PostEntity>[]);
+    final targetPostId = widget.targetPostId?.trim();
+    if (targetPostId != null && targetPostId.isNotEmpty) {
+      final targetIndex = posts.indexWhere((post) => post.id == targetPostId);
+      if (targetIndex > 0) posts.insert(0, posts.removeAt(targetIndex));
+    }
     setState(() {
       _viewedUser = profileOwner;
-      _posts = postsRes.data ?? [];
+      _posts = posts;
       _loading = false;
     });
+    if (targetPostId != null && targetPostId.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final targetContext = _targetPostKey.currentContext;
+        if (mounted && targetContext != null) {
+          Scrollable.ensureVisible(
+            targetContext,
+            duration: const Duration(milliseconds: 350),
+            alignment: 0.08,
+            curve: Curves.easeOutCubic,
+          );
+        }
+      });
+    }
+  }
+
+  Future<void> _togglePostLike(PostEntity post, String userId) async {
+    if (_likingPostIds.contains(post.id)) return;
+    setState(() => _likingPostIds.add(post.id));
+    final result = await sl<SocialRepository>().togglePostLike(
+      postId: post.id,
+      userId: userId,
+    );
+    if (!mounted) return;
+    setState(() => _likingPostIds.remove(post.id));
+    result.fold(
+      onFailure: (failure) => ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(failure.message)),
+      ),
+      onSuccess: (updated) {
+        final index = _posts.indexWhere((item) => item.id == updated.id);
+        if (index != -1) setState(() => _posts[index] = updated);
+      },
+    );
+  }
+
+  Widget _buildLikeButton(PostEntity post, String userId) {
+    final cs = context.colorScheme;
+    final tt = context.appTextStyles;
+    final liked = post.isLikedByCurrentUser;
+    return InkWell(
+      borderRadius: BorderRadius.circular(10),
+      onTap: _likingPostIds.contains(post.id)
+          ? null
+          : () => _togglePostLike(post, userId),
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+        decoration: BoxDecoration(
+          color: cs.surfaceContainer,
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              liked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+              size: 17,
+              color: liked ? cs.error : cs.onSurface,
+            ),
+            const SizedBox(width: 6),
+            Text('Thích (${post.likesCount})', style: tt.bodySmallStrong),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCommentButton(PostEntity post, UserEntity user) {
+    final cs = context.colorScheme;
+    final tt = context.appTextStyles;
+    return InkWell(
+      borderRadius: BorderRadius.circular(10),
+      onTap: () => _showCommentsSheet(post, user),
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+        decoration: BoxDecoration(
+          color: cs.surfaceContainer,
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(Icons.chat_bubble_outline_rounded,
+                size: 17, color: cs.onSurface),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(
+                post.comments.isEmpty
+                    ? 'Bình luận'
+                    : 'Bình luận (${post.comments.length})',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: tt.bodySmallStrong,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   void _showEditProfileDialog(UserEntity user) {
@@ -198,6 +309,73 @@ class _ProfileSocialPageState extends State<ProfileSocialPage> {
                       await _loadProfileAndPosts();
                     },
               child: Text(saving ? 'Đang lưu...' : 'Lưu thay đổi'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _showImagePreviewDialog(
+    BuildContext context,
+    String imageUrl,
+  ) {
+    if (imageUrl.trim().isEmpty) return;
+    final cs = context.colorScheme;
+    final tt = context.appTextStyles;
+    final appColors = context.appColors;
+
+    showDialog<void>(
+      context: context,
+      barrierColor: cs.scrim.withValues(alpha: 0.65),
+      builder: (dialogCtx) => Dialog(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+        child: Stack(
+          alignment: Alignment.topRight,
+          children: [
+            Container(
+              decoration: BoxDecoration(
+                color: cs.surface,
+                borderRadius: BorderRadius.circular(20),
+                boxShadow: appColors.cardShadow,
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: InteractiveViewer(
+                minScale: 0.8,
+                maxScale: 4.5,
+                child: Image.network(
+                  imageUrl,
+                  fit: BoxFit.contain,
+                  errorBuilder: (_, __, ___) => Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Text(
+                      'Không thể tải hình ảnh',
+                      style: tt.bodyRegular,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Positioned(
+              top: 10,
+              right: 10,
+              child: CircleAvatar(
+                radius: 18,
+                backgroundColor: cs.scrim.withValues(alpha: 0.55),
+                child: IconButton(
+                  padding: EdgeInsets.zero,
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () => Navigator.of(dialogCtx).pop(),
+                  icon: const Icon(
+                    Icons.close_rounded,
+                    color: Colors.white,
+                    size: 18,
+                  ),
+                  tooltip: 'Đóng',
+                ),
+              ),
             ),
           ],
         ),
@@ -609,9 +787,8 @@ class _ProfileSocialPageState extends State<ProfileSocialPage> {
     final isOwnProfile = widget.targetUserId == null ||
         widget.targetUserId!.trim().isEmpty ||
         widget.targetUserId!.trim() == currentUser.id;
-    final profileUser = isOwnProfile
-        ? currentUser
-        : (_viewedUser ?? currentUser);
+    final profileUser =
+        isOwnProfile ? currentUser : (_viewedUser ?? currentUser);
 
     final avatarUrl = (profileUser.avatarUrl != null &&
             profileUser.avatarUrl!.trim().isNotEmpty)
@@ -636,9 +813,17 @@ class _ProfileSocialPageState extends State<ProfileSocialPage> {
                     clipBehavior: Clip.none,
                     children: [
                       GestureDetector(
-                        onTap: isOwnProfile
-                            ? () => _showEditProfileDialog(currentUser)
-                            : null,
+                        onTap: () {
+                          final effectiveCover = (profileUser.coverUrl !=
+                                      null &&
+                                  profileUser.coverUrl!.trim().isNotEmpty)
+                              ? profileUser.coverUrl!
+                              : 'https://images.unsplash.com/photo-1585747860715-2ba37e788b70?w=900&q=80';
+                          _showImagePreviewDialog(
+                            context,
+                            effectiveCover,
+                          );
+                        },
                         child: SizedBox(
                           height: 175,
                           width: double.infinity,
@@ -677,9 +862,12 @@ class _ProfileSocialPageState extends State<ProfileSocialPage> {
                         left: 16,
                         bottom: -36,
                         child: GestureDetector(
-                          onTap: isOwnProfile
-                              ? () => _showEditProfileDialog(currentUser)
-                              : null,
+                          onTap: () {
+                            _showImagePreviewDialog(
+                              context,
+                              avatarUrl,
+                            );
+                          },
                           child: Stack(
                             children: [
                               Container(
@@ -878,8 +1066,13 @@ class _ProfileSocialPageState extends State<ProfileSocialPage> {
               sliver: SliverList.separated(
                 itemCount: _posts.length,
                 separatorBuilder: (_, __) => const SizedBox(height: 14),
-                itemBuilder: (ctx, i) =>
-                    _buildPostCard(ctx, _posts[i], currentUser),
+                itemBuilder: (ctx, i) {
+                  final post = _posts[i];
+                  final card = _buildPostCard(ctx, post, currentUser);
+                  return post.id == widget.targetPostId
+                      ? KeyedSubtree(key: _targetPostKey, child: card)
+                      : card;
+                },
               ),
             ),
         ],
@@ -1021,33 +1214,16 @@ class _ProfileSocialPageState extends State<ProfileSocialPage> {
             _buildCollageGrid(post.imageUrls),
           ],
           const SizedBox(height: 12),
-          InkWell(
-            borderRadius: BorderRadius.circular(10),
-            onTap: () => _showCommentsSheet(post, currentUser),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-              decoration: BoxDecoration(
-                color: cs.surfaceContainer,
-                borderRadius: BorderRadius.circular(10),
+          Row(
+            children: [
+              Expanded(
+                child: _buildLikeButton(post, currentUser.id),
               ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    Icons.chat_bubble_outline_rounded,
-                    size: 16,
-                    color: cs.onSurface,
-                  ),
-                  const SizedBox(width: 6),
-                  Text(
-                    post.comments.isEmpty
-                        ? 'Bình luận'
-                        : 'Bình luận (${post.comments.length})',
-                    style: tt.bodySmallStrong,
-                  ),
-                ],
+              const SizedBox(width: 8),
+              Expanded(
+                child: _buildCommentButton(post, currentUser),
               ),
-            ),
+            ],
           ),
         ],
       ),

@@ -182,6 +182,81 @@ class _ShopDetailBottomSheetState extends State<ShopDetailBottomSheet>
     );
   }
 
+  void _showReportReviewDialog(ReviewEntity r) {
+    final reasonCtrl = TextEditingController();
+    String? reasonError;
+
+    showDialog<void>(
+      context: context,
+      builder: (dCtx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('Báo cáo đánh giá vi phạm'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Nhập lý do báo cáo đánh giá của "${r.userName}":',
+                style: Theme.of(ctx).textTheme.bodyMedium,
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: reasonCtrl,
+                maxLines: 3,
+                decoration: InputDecoration(
+                  hintText: 'Nội dung phản cảm, sai sự thật, xúc phạm...',
+                  errorText: reasonError,
+                  border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12)),
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dCtx),
+              child: const Text('Hủy'),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Theme.of(ctx).colorScheme.error,
+                foregroundColor: Theme.of(ctx).colorScheme.onError,
+              ),
+              onPressed: () async {
+                final reason = reasonCtrl.text.trim();
+                if (reason.isEmpty) {
+                  setDialogState(() => reasonError = 'Vui lòng nhập lý do');
+                  return;
+                }
+                Navigator.pop(dCtx);
+                final res = await sl<ShopRepository>().reportReview(
+                  reviewId: r.id,
+                  reason: reason,
+                );
+                if (mounted) {
+                  res.fold(
+                    onFailure: (f) =>
+                        ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                          content: Text(f.message),
+                          backgroundColor: Theme.of(context).colorScheme.error),
+                    ),
+                    onSuccess: (_) =>
+                        ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                          content: Text('Đã gửi báo cáo đánh giá tới Admin')),
+                    ),
+                  );
+                }
+              },
+              child: const Text('Gửi báo cáo'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   void _showReportShopDialog() {
     final cs = context.colorScheme;
     final tt = context.appTextStyles;
@@ -256,7 +331,8 @@ class _ShopDetailBottomSheetState extends State<ShopDetailBottomSheet>
                     },
                     decoration: InputDecoration(
                       labelText: 'Nhập nội dung báo cáo *',
-                      hintText: 'Mô tả chi tiết vấn đề bạn gặp phải tại quán...',
+                      hintText:
+                          'Mô tả chi tiết vấn đề bạn gặp phải tại quán...',
                       errorText: customError,
                     ),
                   ),
@@ -433,8 +509,8 @@ class _ShopDetailBottomSheetState extends State<ShopDetailBottomSheet>
                                         color: cs.primaryContainer,
                                         borderRadius: BorderRadius.circular(20),
                                         border: Border.all(
-                                          color:
-                                              cs.primary.withValues(alpha: 0.35),
+                                          color: cs.primary
+                                              .withValues(alpha: 0.35),
                                         ),
                                       ),
                                       child: Row(
@@ -799,6 +875,21 @@ class _ShopDetailBottomSheetState extends State<ShopDetailBottomSheet>
                               overflow: TextOverflow.ellipsis,
                               style: tt.bodySmallMuted,
                             ),
+                            if (b.hasRating)
+                              Row(
+                                children: [
+                                  Icon(
+                                    Icons.star_rounded,
+                                    size: 14,
+                                    color: context.appColors.starRating,
+                                  ),
+                                  const SizedBox(width: 3),
+                                  Text(
+                                    '${b.rating.toStringAsFixed(1)} · ${b.ratingCount} đánh giá',
+                                    style: tt.captionMuted,
+                                  ),
+                                ],
+                              ),
                           ],
                         ),
                       ),
@@ -866,6 +957,34 @@ class _ShopDetailBottomSheetState extends State<ShopDetailBottomSheet>
                           color: appColors.starRating,
                         ),
                       ),
+                    ),
+                    const SizedBox(width: 4),
+                    PopupMenuButton<String>(
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(),
+                      icon: Icon(
+                        Icons.more_vert_rounded,
+                        size: 18,
+                        color: cs.onSurfaceVariant,
+                      ),
+                      onSelected: (val) {
+                        if (val == 'report') {
+                          _showReportReviewDialog(r);
+                        }
+                      },
+                      itemBuilder: (ctx) => [
+                        const PopupMenuItem(
+                          value: 'report',
+                          child: Row(
+                            children: [
+                              Icon(Icons.flag_outlined,
+                                  size: 18, color: Colors.red),
+                              SizedBox(width: 8),
+                              Text('Báo cáo đánh giá'),
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),

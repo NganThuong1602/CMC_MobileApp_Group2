@@ -734,7 +734,8 @@ export class DatabaseSeederService implements OnModuleInit {
               baseSalary: bSpec.baseSalary,
               isActive: true,
               bio: bSpec.bio,
-              rating: bSpec.rating,
+              rating: 0,
+              ratingCount: 0,
               joinedAt: new Date(Date.now() - 24 * 60 * 60 * 1000),
             }),
           );

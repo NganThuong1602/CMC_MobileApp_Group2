@@ -23,8 +23,10 @@ import {
   DEFAULT_AVATAR_URL,
   NotificationType,
   PostCommentEntity,
+  PostLikeEntity,
   PostEntity,
   ReviewEntity,
+  ReviewReportEntity,
   ShopEntity,
   UserEntity,
   UserRole,
@@ -39,8 +41,12 @@ export class CommunityService {
     private readonly postRepo: Repository<PostEntity>,
     @InjectRepository(PostCommentEntity)
     private readonly commentRepo: Repository<PostCommentEntity>,
+    @InjectRepository(PostLikeEntity)
+    private readonly likeRepo: Repository<PostLikeEntity>,
     @InjectRepository(ReviewEntity)
     private readonly reviewRepo: Repository<ReviewEntity>,
+    @InjectRepository(ReviewReportEntity)
+    private readonly reviewReportRepo: Repository<ReviewReportEntity>,
     @InjectRepository(ShopEntity)
     private readonly shopRepo: Repository<ShopEntity>,
     @InjectRepository(ChatRoomEntity)
@@ -76,12 +82,35 @@ export class CommunityService {
     };
   }
 
-  async getAllFeedPosts() {
-    return this.postRepo.find({
+  private async attachLikeState(posts: PostEntity[], userId: string) {
+    if (posts.length === 0) return posts;
+    const ids = posts.map((post) => post.id);
+    const [counts, userLikes] = await Promise.all([
+      this.likeRepo
+        .createQueryBuilder('like')
+        .select('like.postId', 'postId')
+        .addSelect('COUNT(*)', 'count')
+        .where('like.postId IN (:...ids)', { ids })
+        .groupBy('like.postId')
+        .getRawMany<{ postId: string; count: string }>(),
+      this.likeRepo.find({ where: { postId: In(ids), userId } }),
+    ]);
+    const countByPost = new Map(counts.map((row) => [row.postId, Number(row.count)]));
+    const likedIds = new Set(userLikes.map((like) => like.postId));
+    return posts.map((post) => ({
+      ...post,
+      likesCount: countByPost.get(post.id) ?? 0,
+      isLikedByCurrentUser: likedIds.has(post.id),
+    }));
+  }
+
+  async getAllFeedPosts(userId: string) {
+    const posts = await this.postRepo.find({
       relations: ['author', 'comments', 'comments.author'],
       order: { createdAt: 'DESC' },
       take: 40,
     });
+    return this.attachLikeState(posts, userId);
   }
 
   /**
@@ -90,7 +119,7 @@ export class CommunityService {
    *   VÀ bài đăng của tài khoản đang giữ role MANAGER (Chủ quán).
    * - Sắp xếp theo thời gian mới nhất (createdAt DESC).
    */
-  async getForumPosts() {
+  async getForumPosts(userId: string) {
     const [barbers, shops, managers] = await Promise.all([
       this.barberRepo.find({
         where: { isActive: true },
@@ -133,7 +162,7 @@ export class CommunityService {
       take: 100,
     });
 
-    return posts
+    const mappedPosts = posts
       .filter((post) => {
         if (post.author?.role === UserRole.MANAGER) {
           return true;
@@ -160,14 +189,44 @@ export class CommunityService {
           authorShopName: barber?.shop?.name ?? '',
         };
       });
+    return this.attachLikeState(mappedPosts, userId);
   }
 
-  async getUserPosts(userId: string) {
-    return this.postRepo.find({
-      where: { authorId: userId },
+  async getUserPosts(authorId: string, currentUserId: string) {
+    const posts = await this.postRepo.find({
+      where: { authorId },
       relations: ['author', 'comments', 'comments.author'],
       order: { createdAt: 'DESC' },
     });
+    return this.attachLikeState(posts, currentUserId);
+  }
+
+  async togglePostLike(postId: string, userId: string) {
+    const post = await this.postRepo.findOne({
+      where: { id: postId },
+      relations: ['author', 'comments', 'comments.author'],
+    });
+    if (!post) throw new NotFoundException('Post not found');
+
+    const existing = await this.likeRepo.findOne({ where: { postId, userId } });
+    if (existing) {
+      await this.likeRepo.delete(existing.id);
+    } else {
+      await this.likeRepo.save(this.likeRepo.create({ postId, userId }));
+      if (post.authorId !== userId) {
+        const actor = await this.userRepo.findOne({ where: { id: userId } });
+        await this.notificationsService.createAndPush({
+          recipientId: post.authorId,
+          title: 'Bài viết được yêu thích',
+          body: `${actor?.fullName ?? 'Có người dùng'} đã thích bài viết của bạn.`,
+          type: NotificationType.POST_LIKE,
+          metadata: { postId: post.id, postAuthorId: post.authorId },
+        });
+      }
+    }
+
+    const [updated] = await this.attachLikeState([post], userId);
+    return updated;
   }
 
   async createPost(
@@ -234,10 +293,12 @@ export class CommunityService {
     post.imageUrls = nextImages;
     await this.postRepo.save(post);
 
-    return this.postRepo.findOneOrFail({
+    const updated = await this.postRepo.findOneOrFail({
       where: { id: post.id },
       relations: ['author', 'comments', 'comments.author'],
     });
+    const [withLikeState] = await this.attachLikeState([updated], userId);
+    return withLikeState;
   }
 
   async deletePost(postId: string, userId: string) {
@@ -258,6 +319,8 @@ export class CommunityService {
     if (!content?.trim()) {
       throw new BadRequestException('Nội dung bình luận không được trống');
     }
+    const post = await this.postRepo.findOne({ where: { id: postId } });
+    if (!post) throw new NotFoundException('Post not found');
     const saved = await this.commentRepo.save(
       this.commentRepo.create({
         postId,
@@ -265,6 +328,16 @@ export class CommunityService {
         content: content.trim(),
       }),
     );
+    if (post.authorId !== authorId) {
+      const actor = await this.userRepo.findOne({ where: { id: authorId } });
+      await this.notificationsService.createAndPush({
+        recipientId: post.authorId,
+        title: 'Bài viết có bình luận mới',
+        body: `${actor?.fullName ?? 'Có người dùng'} đã bình luận bài viết của bạn.`,
+        type: NotificationType.POST_COMMENT,
+        metadata: { postId: post.id, postAuthorId: post.authorId },
+      });
+    }
     return this.commentRepo.findOneOrFail({
       where: { id: saved.id },
       relations: ['author'],
@@ -319,6 +392,69 @@ export class CommunityService {
       );
     }
     return { success: true };
+  }
+
+  async reportReview(reviewId: string, reporterId: string, reason: string) {
+    const review = await this.reviewRepo.findOne({ where: { id: reviewId } });
+    if (!review) {
+      throw new NotFoundException('Không tìm thấy đánh giá cần báo cáo');
+    }
+    const report = this.reviewReportRepo.create({
+      reviewId,
+      reporterId,
+      reason: reason?.trim() || 'Nội dung không phù hợp',
+    });
+    return this.reviewReportRepo.save(report);
+  }
+
+  async getAdminReviewReports(adminUser: UserEntity) {
+    if (adminUser.role !== UserRole.ADMIN) {
+      throw new ForbiddenException('Chỉ Admin mới có quyền xem báo cáo đánh giá');
+    }
+    return this.reviewReportRepo.find({
+      relations: ['review', 'review.shop', 'review.customer', 'reporter'],
+      order: { createdAt: 'DESC' },
+    });
+  }
+
+  async markAdminReviewReportsSeen(adminUser: UserEntity) {
+    if (adminUser.role !== UserRole.ADMIN) {
+      throw new ForbiddenException('Chỉ Admin mới có quyền thao tác');
+    }
+    await this.reviewReportRepo.update({ isSeenByAdmin: false }, { isSeenByAdmin: true });
+    return { success: true };
+  }
+
+  async deleteReviewByAdmin(adminUser: UserEntity, reviewId: string) {
+    if (adminUser.role !== UserRole.ADMIN) {
+      throw new ForbiddenException('Chỉ Admin mới có quyền xoá đánh giá');
+    }
+    const review = await this.reviewRepo.findOne({ where: { id: reviewId } });
+    if (!review) {
+      throw new NotFoundException('Không tìm thấy đánh giá');
+    }
+    const shopId = review.shopId;
+    await this.reviewRepo.delete(reviewId);
+
+    const allReviews = await this.reviewRepo.find({ where: { shopId } });
+    const avg =
+      allReviews.length > 0
+        ? allReviews.reduce((s, r) => s + r.rating, 0) / allReviews.length
+        : 0;
+    await this.shopRepo.update(shopId, {
+      rating: Number(avg.toFixed(1)),
+      reviewCount: allReviews.length,
+    });
+
+    return { deleted: true, id: reviewId };
+  }
+
+  async dismissReviewReport(adminUser: UserEntity, reportId: string) {
+    if (adminUser.role !== UserRole.ADMIN) {
+      throw new ForbiddenException('Chỉ Admin mới có quyền thao tác');
+    }
+    await this.reviewReportRepo.delete(reportId);
+    return { dismissed: true, id: reportId };
   }
 
   async openOrCreateShopGroupChat(shopId: string, customerId: string) {
@@ -480,18 +616,24 @@ export class CommunityController {
   }
 
   @Get('posts')
-  getAllFeedPosts() {
-    return this.service.getAllFeedPosts();
+  @UseGuards(JwtAuthGuard)
+  getAllFeedPosts(@CurrentUser() user: UserEntity) {
+    return this.service.getAllFeedPosts(user.id);
   }
 
   @Get('posts/forum')
-  getForumPosts() {
-    return this.service.getForumPosts();
+  @UseGuards(JwtAuthGuard)
+  getForumPosts(@CurrentUser() user: UserEntity) {
+    return this.service.getForumPosts(user.id);
   }
 
   @Get('posts/user/:userId')
-  getUserPosts(@Param('userId') userId: string) {
-    return this.service.getUserPosts(userId);
+  @UseGuards(JwtAuthGuard)
+  getUserPosts(
+    @Param('userId') userId: string,
+    @CurrentUser() user: UserEntity,
+  ) {
+    return this.service.getUserPosts(userId, user.id);
   }
 
   @Get('shops/:shopId/reviews')
@@ -516,6 +658,15 @@ export class CommunityController {
     @Body() dto: { caption?: string; imageUrls?: string[] },
   ) {
     return this.service.updatePost(postId, user.id, dto);
+  }
+
+  @Post('posts/:postId/like')
+  @UseGuards(JwtAuthGuard)
+  togglePostLike(
+    @Param('postId') postId: string,
+    @CurrentUser() user: UserEntity,
+  ) {
+    return this.service.togglePostLike(postId, user.id);
   }
 
   @Delete('posts/:postId')
@@ -592,6 +743,46 @@ export class CommunityController {
   ) {
     return this.service.sendRoomMessage(roomId, user.id, body.content);
   }
+
+  @Post('reviews/:id/report')
+  @UseGuards(JwtAuthGuard)
+  reportReview(
+    @Param('id') reviewId: string,
+    @CurrentUser() user: UserEntity,
+    @Body() body: { reason: string },
+  ) {
+    return this.service.reportReview(reviewId, user.id, body.reason);
+  }
+
+  @Get('admin/review-reports')
+  @UseGuards(JwtAuthGuard)
+  getAdminReviewReports(@CurrentUser() user: UserEntity) {
+    return this.service.getAdminReviewReports(user);
+  }
+
+  @Patch('admin/review-reports/mark-seen')
+  @UseGuards(JwtAuthGuard)
+  markAdminReviewReportsSeen(@CurrentUser() user: UserEntity) {
+    return this.service.markAdminReviewReportsSeen(user);
+  }
+
+  @Delete('admin/reviews/:id')
+  @UseGuards(JwtAuthGuard)
+  deleteReviewByAdmin(
+    @Param('id') reviewId: string,
+    @CurrentUser() user: UserEntity,
+  ) {
+    return this.service.deleteReviewByAdmin(user, reviewId);
+  }
+
+  @Delete('admin/review-reports/:id')
+  @UseGuards(JwtAuthGuard)
+  dismissReviewReport(
+    @Param('id') reportId: string,
+    @CurrentUser() user: UserEntity,
+  ) {
+    return this.service.dismissReviewReport(user, reportId);
+  }
 }
 
 @Module({
@@ -599,7 +790,9 @@ export class CommunityController {
     TypeOrmModule.forFeature([
       PostEntity,
       PostCommentEntity,
+      PostLikeEntity,
       ReviewEntity,
+      ReviewReportEntity,
       ShopEntity,
       ChatRoomEntity,
       ChatMessageEntity,

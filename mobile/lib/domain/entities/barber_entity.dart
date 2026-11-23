@@ -10,6 +10,7 @@ class BarberEntity extends Equatable {
   final String? avatarUrl;
   final String bio;
   final double rating;
+  final int ratingCount;
   final int baseSalary;
   final bool isActive;
   final bool invitationAccepted;
@@ -24,7 +25,8 @@ class BarberEntity extends Equatable {
     required this.phone,
     this.avatarUrl,
     this.bio = 'Thợ cắt tóc chuyên nghiệp',
-    this.rating = 4.9,
+    this.rating = 0,
+    this.ratingCount = 0,
     this.baseSalary = 6000000,
     this.isActive = true,
     this.invitationAccepted = true,
@@ -32,6 +34,8 @@ class BarberEntity extends Equatable {
   });
 
   BarberEntity copyWith({
+    double? rating,
+    int? ratingCount,
     int? baseSalary,
     bool? isActive,
     bool? invitationAccepted,
@@ -45,13 +49,16 @@ class BarberEntity extends Equatable {
       phone: phone,
       avatarUrl: avatarUrl,
       bio: bio,
-      rating: rating,
+      rating: rating ?? this.rating,
+      ratingCount: ratingCount ?? this.ratingCount,
       baseSalary: baseSalary ?? this.baseSalary,
       isActive: isActive ?? this.isActive,
       invitationAccepted: invitationAccepted ?? this.invitationAccepted,
       joinedAt: joinedAt,
     );
   }
+
+  bool get hasRating => ratingCount > 0;
 
   @override
   List<Object?> get props => [
@@ -64,6 +71,7 @@ class BarberEntity extends Equatable {
         avatarUrl,
         bio,
         rating,
+        ratingCount,
         baseSalary,
         isActive,
         invitationAccepted,

@@ -118,13 +118,14 @@ class ShopModel extends ShopEntity {
     super.storefrontImageUrl,
     super.priceListImageUrl,
     super.businessLicenseUrl,
+    super.isRejected,
+    super.rejectionReason,
   });
 
   factory ShopModel.fromJson(Map<String, dynamic> json) {
-    final gallery = (json['galleryUrls'] as List?)
-            ?.map((e) => e.toString())
-            .toList() ??
-        const <String>[];
+    final gallery =
+        (json['galleryUrls'] as List?)?.map((e) => e.toString()).toList() ??
+            const <String>[];
     final cover =
         (json['coverUrl'] ?? json['coverImageUrl'] ?? json['avatarUrl'] ?? '')
             .toString();
@@ -158,12 +159,9 @@ class ShopModel extends ShopEntity {
           ? DateTime.tryParse(json['highlightExpiresAt'].toString())
           : null,
       isActive: json['isActive'] as bool? ?? true,
-      ownerName:
-          (json['ownerName'] ?? ownerMap?['fullName'] ?? '').toString(),
-      ownerPhone:
-          (json['ownerPhone'] ?? ownerMap?['phone'] ?? '').toString(),
-      ownerEmail:
-          (json['ownerEmail'] ?? ownerMap?['email'] ?? '').toString(),
+      ownerName: (json['ownerName'] ?? ownerMap?['fullName'] ?? '').toString(),
+      ownerPhone: (json['ownerPhone'] ?? ownerMap?['phone'] ?? '').toString(),
+      ownerEmail: (json['ownerEmail'] ?? ownerMap?['email'] ?? '').toString(),
       subscriptionPlan:
           ShopPackagePlan.fromApi(json['subscriptionPlan']?.toString()),
       isCooperation: json['isCooperation'] as bool? ?? false,
@@ -190,6 +188,11 @@ class ShopModel extends ShopEntity {
       storefrontImageUrl: (json['storefrontImageUrl'] ?? '').toString(),
       priceListImageUrl: (json['priceListImageUrl'] ?? '').toString(),
       businessLicenseUrl: (json['businessLicenseUrl'] ?? '').toString(),
+      isRejected:
+          json['isRejected'] as bool? ?? json['is_rejected'] as bool? ?? false,
+      rejectionReason:
+          (json['rejectionReason'] ?? json['rejection_reason'] ?? '')
+              .toString(),
     );
   }
 }
@@ -233,6 +236,7 @@ class BarberModel extends BarberEntity {
     super.isActive,
     super.invitationAccepted,
     super.joinedAt,
+    super.ratingCount,
   });
 
   factory BarberModel.fromJson(
@@ -247,8 +251,8 @@ class BarberModel extends BarberEntity {
     return BarberModel(
       id: (json['id'] ?? json['barberId'] ?? '').toString(),
       userId: (json['userId'] ?? userObj?['id'] ?? '').toString(),
-      shopId: (json['shopId'] ?? json['shop']?['id'] ?? fallbackShopId)
-          .toString(),
+      shopId:
+          (json['shopId'] ?? json['shop']?['id'] ?? fallbackShopId).toString(),
       fullName:
           (json['fullName'] ?? userObj?['fullName'] ?? 'Barber').toString(),
       email: (json['email'] ?? userObj?['email'] ?? '').toString(),
@@ -257,7 +261,8 @@ class BarberModel extends BarberEntity {
           ? rawAvatar
           : AppConstants.defaultAvatarUrl,
       bio: (json['bio'] ?? 'Thợ cắt tóc chuyên nghiệp').toString(),
-      rating: (json['rating'] as num?)?.toDouble() ?? 4.9,
+      rating: (json['rating'] as num?)?.toDouble() ?? 0,
+      ratingCount: (json['ratingCount'] as num?)?.toInt() ?? 0,
       baseSalary: (json['baseSalary'] as num?)?.toInt() ?? 6500000,
       isActive: json['isActive'] as bool? ?? true,
       invitationAccepted: json['invitationAccepted'] as bool? ?? true,
@@ -293,9 +298,8 @@ class PaymentTransactionModel extends PaymentTransactionEntity {
       transferContent: (json['transferContent'] ?? '').toString(),
       qrImageUrl: (json['qrImageUrl'] ?? '').toString(),
       status: (json['status'] ?? 'PENDING').toString(),
-      referenceId:
-          (json['referenceId'] ?? json['shopId'] ?? json['bookingId'])
-              ?.toString(),
+      referenceId: (json['referenceId'] ?? json['shopId'] ?? json['bookingId'])
+          ?.toString(),
       packagePlan: json['packagePlan']?.toString(),
       readyForShopForm: json['readyForShopForm'] as bool? ?? false,
     );
@@ -321,6 +325,7 @@ class BookingModel extends BookingEntity {
     required super.paymentMethod,
     required super.status,
     required super.isPaid,
+    super.barberRating,
     super.paymentCode,
     super.shift,
     required super.createdAt,
@@ -350,8 +355,7 @@ class BookingModel extends BookingEntity {
         ? PaymentMethod.qrCode
         : PaymentMethod.atShop;
 
-    final rawServices =
-        (json['servicesSnapshot'] as List?) ??
+    final rawServices = (json['servicesSnapshot'] as List?) ??
         (json['services'] as List?) ??
         const [];
     final services = rawServices
@@ -381,9 +385,8 @@ class BookingModel extends BookingEntity {
               json['customer']?['fullName'] ??
               'Khách hàng')
           .toString(),
-      customerPhone:
-          (json['customerPhone'] ?? json['customer']?['phone'] ?? '')
-              .toString(),
+      customerPhone: (json['customerPhone'] ?? json['customer']?['phone'] ?? '')
+          .toString(),
       services: services,
       date: DateTime.tryParse(
             (json['bookingDate'] ?? json['date'] ?? '').toString(),
@@ -397,10 +400,10 @@ class BookingModel extends BookingEntity {
       paymentMethod: method,
       status: status,
       isPaid: json['isPaid'] as bool? ?? false,
+      barberRating: (json['barberRating'] as num?)?.toInt(),
       paymentCode: json['paymentCode']?.toString(),
       shift: BookingShift.fromApi(json['shift']?.toString()),
-      createdAt:
-          DateTime.tryParse((json['createdAt'] ?? '').toString()) ??
+      createdAt: DateTime.tryParse((json['createdAt'] ?? '').toString()) ??
           DateTime.now(),
     );
   }
@@ -431,9 +434,8 @@ class PostCommentModel extends PostCommentEntity {
       id: (json['id'] ?? '').toString(),
       postId: (json['postId'] ?? fallbackPostId).toString(),
       authorId: (json['authorId'] ?? author?['id'] ?? '').toString(),
-      authorName:
-          (json['authorName'] ?? author?['fullName'] ?? 'Thành viên')
-              .toString(),
+      authorName: (json['authorName'] ?? author?['fullName'] ?? 'Thành viên')
+          .toString(),
       authorRole: UserRole.fromApi(
         (json['authorRole'] ?? author?['role'])?.toString(),
       ),
@@ -441,8 +443,7 @@ class PostCommentModel extends PostCommentEntity {
           ? rawAvatar
           : AppConstants.defaultAvatarUrl,
       content: (json['content'] ?? '').toString(),
-      createdAt:
-          DateTime.tryParse((json['createdAt'] ?? '').toString()) ??
+      createdAt: DateTime.tryParse((json['createdAt'] ?? '').toString()) ??
           DateTime.now(),
     );
   }
@@ -460,6 +461,8 @@ class PostModel extends PostEntity {
     required super.content,
     required super.imageUrls,
     required super.comments,
+    super.likesCount,
+    super.isLikedByCurrentUser,
     required super.createdAt,
   });
 
@@ -470,10 +473,9 @@ class PostModel extends PostEntity {
         : null;
     final rawAvatar =
         (json['authorAvatarUrl'] ?? author?['avatarUrl'])?.toString().trim();
-    final imgs = (json['imageUrls'] as List?)
-            ?.map((e) => e.toString())
-            .toList() ??
-        const <String>[];
+    final imgs =
+        (json['imageUrls'] as List?)?.map((e) => e.toString()).toList() ??
+            const <String>[];
     final cmts = (json['comments'] as List?)
             ?.whereType<Map>()
             .map(
@@ -488,9 +490,8 @@ class PostModel extends PostEntity {
     return PostModel(
       id: postId,
       authorId: (json['authorId'] ?? author?['id'] ?? '').toString(),
-      authorName:
-          (json['authorName'] ?? author?['fullName'] ?? 'Người dùng')
-              .toString(),
+      authorName: (json['authorName'] ?? author?['fullName'] ?? 'Người dùng')
+          .toString(),
       authorRole: UserRole.fromApi(
         (json['authorRole'] ?? author?['role'])?.toString(),
       ),
@@ -502,8 +503,9 @@ class PostModel extends PostEntity {
       content: (json['caption'] ?? json['content'] ?? '').toString(),
       imageUrls: imgs,
       comments: cmts,
-      createdAt:
-          DateTime.tryParse((json['createdAt'] ?? '').toString()) ??
+      likesCount: (json['likesCount'] as num?)?.toInt() ?? 0,
+      isLikedByCurrentUser: json['isLikedByCurrentUser'] as bool? ?? false,
+      createdAt: DateTime.tryParse((json['createdAt'] ?? '').toString()) ??
           DateTime.now(),
     );
   }
@@ -537,9 +539,8 @@ class ReviewModel extends ReviewEntity {
     return ReviewModel(
       id: (json['id'] ?? '').toString(),
       shopId: (json['shopId'] ?? fallbackShopId).toString(),
-      userId:
-          (json['customerId'] ?? json['userId'] ?? customer?['id'] ?? '')
-              .toString(),
+      userId: (json['customerId'] ?? json['userId'] ?? customer?['id'] ?? '')
+          .toString(),
       userName: (json['customerName'] ??
               json['userName'] ??
               customer?['fullName'] ??
@@ -551,8 +552,7 @@ class ReviewModel extends ReviewEntity {
       rating: (json['rating'] as num?)?.toInt() ?? 5,
       comment: (json['comment'] ?? '').toString(),
       isSeenByManager: json['isSeenByManager'] as bool? ?? false,
-      createdAt:
-          DateTime.tryParse((json['createdAt'] ?? '').toString()) ??
+      createdAt: DateTime.tryParse((json['createdAt'] ?? '').toString()) ??
           DateTime.now(),
     );
   }
@@ -591,6 +591,10 @@ class AppNotificationModel extends AppNotificationEntity {
       type = NotificationType.bookingCreated;
     } else if (rawType.contains('CHAT')) {
       type = NotificationType.chatMessage;
+    } else if (rawType.contains('POST_LIKE')) {
+      type = NotificationType.postLike;
+    } else if (rawType.contains('POST_COMMENT')) {
+      type = NotificationType.postComment;
     } else if (rawType.contains('APPROVAL')) {
       type = NotificationType.shopApproval;
     }
@@ -606,8 +610,7 @@ class AppNotificationModel extends AppNotificationEntity {
       targetBarberId: meta?['barberId']?.toString(),
       targetRoomId: meta?['roomId']?.toString(),
       payload: meta,
-      createdAt:
-          DateTime.tryParse((json['createdAt'] ?? '').toString()) ??
+      createdAt: DateTime.tryParse((json['createdAt'] ?? '').toString()) ??
           DateTime.now(),
     );
   }
@@ -630,12 +633,10 @@ class DiscountCodeModel extends DiscountCodeEntity {
       name: (json['name'] ?? '').toString(),
       code: (json['code'] ?? '').toString(),
       discountPercent: (json['discountPercent'] as num?)?.toInt() ?? 0,
-      startAt:
-          DateTime.tryParse((json['startAt'] ?? '').toString()) ??
+      startAt: DateTime.tryParse((json['startAt'] ?? '').toString()) ??
           DateTime.now(),
       endAt:
-          DateTime.tryParse((json['endAt'] ?? '').toString()) ??
-          DateTime.now(),
+          DateTime.tryParse((json['endAt'] ?? '').toString()) ?? DateTime.now(),
       isActive: json['isActive'] as bool? ?? true,
     );
   }
@@ -668,8 +669,7 @@ class ShopReportModel extends ShopReportEntity {
       reporterPhone: (json['reporterPhone'] ?? '').toString(),
       reason: (json['reason'] ?? '').toString(),
       isSeenByAdmin: json['isSeenByAdmin'] as bool? ?? false,
-      createdAt:
-          DateTime.tryParse((json['createdAt'] ?? '').toString()) ??
+      createdAt: DateTime.tryParse((json['createdAt'] ?? '').toString()) ??
           DateTime.now(),
     );
   }

@@ -152,6 +152,8 @@ enum NotificationType {
   paymentConfirmed,
   barberInvitation,
   chatMessage,
+  postLike,
+  postComment,
   shopApproval,
   system,
 }

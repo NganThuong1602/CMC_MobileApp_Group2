@@ -3,10 +3,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/di/injection_container.dart';
-import '../../../core/enums/app_enums.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/formatters.dart';
-import '../../../domain/entities/finance_entities.dart';
+import '../../../domain/entities/banner_entity.dart';
 import '../../../domain/entities/shop_entity.dart';
 import '../../../domain/repositories/shop_repository.dart';
 import '../../blocs/auth/auth_cubit.dart';
@@ -43,7 +42,7 @@ class _HomePageState extends State<HomePage> {
     super.initState();
     _ensureAuthResetWatcher();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      unawaited(_checkAndShowAdminSaleBannerPopup());
+      unawaited(_checkAndShowBannerPopup());
       unawaited(_promptLocationPermissionIfNeeded());
     });
   }
@@ -71,197 +70,68 @@ class _HomePageState extends State<HomePage> {
     await cubit.requestRealDeviceLocation(userId: userId);
   }
 
-  Future<void> _checkAndShowAdminSaleBannerPopup() async {
+  Future<void> _checkAndShowBannerPopup() async {
     if (!mounted || _checkingSalePopup) return;
     final user = context.read<AuthCubit>().state.user;
-    if (user == null || user.role != UserRole.user) return;
+    if (user == null) return;
     if (_shownSalePopupUserId == user.id) return;
 
     _checkingSalePopup = true;
     try {
-      int bestPercent = 0;
-      String bestTitle = '';
+      final bannerRes = await sl<ShopRepository>().getActiveBanners();
+      final banners = bannerRes.data ?? const <BannerEntity>[];
+      if (banners.isEmpty || !mounted) return;
 
-      if (sl.isRegistered<ShopRepository>()) {
-        final res = await sl<ShopRepository>().getDiscountCodes();
-        final list = res.data ?? const <DiscountCodeEntity>[];
-        final now = DateTime.now();
-        final activeToday = list.where((d) {
-          if (!d.isActive) return false;
-          if (d.isActiveAt(now)) return true;
-          final sameDayStart = d.startAt.year == now.year &&
-              d.startAt.month == now.month &&
-              d.startAt.day == now.day;
-          return sameDayStart && !d.endAt.isBefore(now);
-        }).toList()
-          ..sort((a, b) => b.discountPercent.compareTo(a.discountPercent));
-
-        if (activeToday.isNotEmpty) {
-          bestPercent = activeToday.first.discountPercent;
-          bestTitle = activeToday.first.name;
-        }
-      }
-
-      if (!mounted) return;
-      if (bestPercent <= 0) {
-        final discoveryState = context.read<ShopDiscoveryCubit>().state;
-        final allShops = [
-          ...discoveryState.allNearbyShops,
-          ...discoveryState.nearbyShops,
-          ...discoveryState.highlightedShops,
-        ];
-        for (final s in allShops) {
-          if (s.activeDiscountPercent > bestPercent) {
-            bestPercent = s.activeDiscountPercent;
-            bestTitle = s.activeDiscountName;
-          }
-        }
-      }
-
-      if (bestPercent <= 0 || !mounted) return;
       _shownSalePopupUserId = user.id;
 
       await showDialog<void>(
         context: context,
         barrierDismissible: true,
         builder: (dialogCtx) {
-          final cs = dialogCtx.colorScheme;
-          final tt = dialogCtx.appTextStyles;
-          final appColors = dialogCtx.appColors;
+          return _BannerPopupDialog(
+            banners: banners,
+            onTapBanner: (banner) async {
+              Navigator.of(dialogCtx).pop();
+              if (!mounted) return;
 
-          void goToHighlightedShops() {
-            Navigator.of(dialogCtx).pop();
-            if (!mounted) return;
-            final cubit = context.read<ShopDiscoveryCubit>();
-            if (!cubit.state.onlyHighlightedFilter) {
-              cubit.toggleHighlightedFilter(userId: user.id);
-            }
-          }
-
-          return Dialog(
-            backgroundColor: cs.surface.withValues(alpha: 0),
-            elevation: 0,
-            insetPadding: const EdgeInsets.symmetric(horizontal: 28),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                GestureDetector(
-                  onTap: goToHighlightedShops,
-                  child: Container(
-                    width: double.infinity,
-                    decoration: BoxDecoration(
-                      color: cs.surface,
-                      borderRadius: BorderRadius.circular(24),
-                      border: Border.all(color: cs.error, width: 2.5),
-                      boxShadow: appColors.cardShadow,
-                    ),
-                    clipBehavior: Clip.antiAlias,
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.fromLTRB(20, 22, 20, 20),
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                              colors: [
-                                cs.error,
-                                cs.primary,
-                              ],
-                            ),
-                          ),
-                          child: Column(
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 4,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: cs.surface,
-                                  borderRadius: BorderRadius.circular(20),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      Icons.local_fire_department_rounded,
-                                      size: 16,
-                                      color: cs.error,
-                                    ),
-                                    const SizedBox(width: 4),
-                                    Text(
-                                      'SIÊU SALE HÔM NAY',
-                                      style: tt.badgeDanger,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              const SizedBox(height: 12),
-                              Text(
-                                'SALE $bestPercent%',
-                                textAlign: TextAlign.center,
-                                style: tt.heroPriceOnPrimary,
-                              ),
-                              if (bestTitle.trim().isNotEmpty) ...[
-                                const SizedBox(height: 6),
-                                Text(
-                                  bestTitle.trim(),
-                                  textAlign: TextAlign.center,
-                                  style: tt.bodyOnPrimary,
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
-                        Padding(
-                          padding: const EdgeInsets.all(18),
-                          child: Column(
-                            children: [
-                              Text(
-                                'Giảm ngay $bestPercent% toàn bộ dịch vụ cắt tóc tại các Quán Nổi Bật!',
-                                textAlign: TextAlign.center,
-                                style: tt.bodyStrong,
-                              ),
-                              const SizedBox(height: 14),
-                              SizedBox(
-                                width: double.infinity,
-                                child: ElevatedButton.icon(
-                                  onPressed: goToHighlightedShops,
-                                  style: ElevatedButton.styleFrom(
-                                    backgroundColor: cs.error,
-                                    foregroundColor: cs.onError,
-                                  ),
-                                  icon: const Icon(
-                                    Icons.workspace_premium_rounded,
-                                    size: 18,
-                                  ),
-                                  label: const Text(
-                                    'Săn sale tại Quán Nổi Bật ngay',
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
+              if (banner.type == BannerType.shop &&
+                  banner.shopId != null &&
+                  banner.shopId!.isNotEmpty) {
+                final discoveryState = context.read<ShopDiscoveryCubit>().state;
+                final allShops = [
+                  ...discoveryState.allNearbyShops,
+                  ...discoveryState.nearbyShops,
+                  ...discoveryState.highlightedShops,
+                ];
+                final foundShop = allShops.firstWhere(
+                  (s) => s.id == banner.shopId,
+                  orElse: () => ShopEntity(
+                    id: banner.shopId!,
+                    ownerId: '',
+                    name: banner.shopName ?? banner.title,
+                    address: banner.shopAddress ?? '',
+                    phone: '',
+                    description: '',
+                    coverImageUrl: banner.imageUrl,
+                    galleryUrls: [banner.imageUrl],
+                    latitude: 20.9768,
+                    longitude: 105.7724,
+                    openTime: '08:30',
+                    closeTime: '20:30',
+                    rating: 5.0,
+                    reviewCount: 0,
                   ),
-                ),
-                const SizedBox(height: 12),
-                IconButton.filled(
-                  onPressed: () => Navigator.of(dialogCtx).pop(),
-                  style: IconButton.styleFrom(
-                    backgroundColor: cs.inverseSurface,
-                    foregroundColor: cs.onInverseSurface,
-                  ),
-                  icon: const Icon(Icons.close_rounded),
-                  tooltip: 'Đóng',
-                ),
-              ],
-            ),
+                );
+                ShopDetailBottomSheet.show(context, shop: foundShop);
+              } else if (banner.type == BannerType.discount) {
+                final cubit = context.read<ShopDiscoveryCubit>();
+                if (!cubit.state.onlyHighlightedFilter) {
+                  cubit.toggleHighlightedFilter(userId: user.id);
+                }
+              } else {
+                // Loại 3: Banner ảnh -> bấm vào không ra gì (chỉ hiện ảnh banner)
+              }
+            },
           );
         },
       );
@@ -284,10 +154,12 @@ class _HomePageState extends State<HomePage> {
           (prev.nearbyShops.length != curr.nearbyShops.length &&
               curr.nearbyShops.isNotEmpty),
       listener: (context, state) {
-        if (_searchCtrl.text.isNotEmpty && !state.hasActiveFilter && state.searchQuery.isEmpty) {
+        if (_searchCtrl.text.isNotEmpty &&
+            !state.hasActiveFilter &&
+            state.searchQuery.isEmpty) {
           setState(() => _searchCtrl.clear());
         }
-        unawaited(_checkAndShowAdminSaleBannerPopup());
+        unawaited(_checkAndShowBannerPopup());
       },
       builder: (context, state) {
         return Column(
@@ -297,9 +169,7 @@ class _HomePageState extends State<HomePage> {
               onNotificationTap: () async {
                 await context.push('/notifications');
                 if (context.mounted) {
-                  context
-                      .read<ShopDiscoveryCubit>()
-                      .loadAll(userId: user?.id);
+                  context.read<ShopDiscoveryCubit>().loadAll(userId: user?.id);
                 }
               },
               onProfileSocialTap: () => context.push('/profile-social'),
@@ -720,6 +590,485 @@ class _HomePageState extends State<HomePage> {
       child: Text(
         text,
         style: tt.badgePrimary,
+      ),
+    );
+  }
+}
+
+/// Popup Banner quảng cáo (Modal Dialog):
+/// - Hiện khi người dùng đăng nhập / vào ứng dụng.
+/// - Nếu có từ 2 banner trở lên: Hiển thị slider gạt ngang kèm tự động gạt mỗi 5s.
+/// - Có nút 'X' để đóng popup.
+class _BannerPopupDialog extends StatefulWidget {
+  final List<BannerEntity> banners;
+  final void Function(BannerEntity) onTapBanner;
+
+  const _BannerPopupDialog({
+    required this.banners,
+    required this.onTapBanner,
+  });
+
+  @override
+  State<_BannerPopupDialog> createState() => _BannerPopupDialogState();
+}
+
+class _BannerPopupDialogState extends State<_BannerPopupDialog> {
+  late final PageController _pageController;
+  int _currentPage = 0;
+  Timer? _autoSwipeTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _pageController = PageController();
+    if (widget.banners.length >= 2) {
+      _autoSwipeTimer = Timer.periodic(const Duration(seconds: 5), (timer) {
+        if (!mounted || !_pageController.hasClients) return;
+        final nextIndex = (_currentPage + 1) % widget.banners.length;
+        _pageController.animateToPage(
+          nextIndex,
+          duration: const Duration(milliseconds: 650),
+          curve: Curves.easeInOutCubic,
+        );
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _autoSwipeTimer?.cancel();
+    _pageController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = context.colorScheme;
+    final bannerHeight = (MediaQuery.sizeOf(context).height * 0.62)
+        .clamp(360.0, 460.0)
+        .toDouble();
+
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      elevation: 0,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 22, vertical: 24),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: double.infinity,
+            height: bannerHeight,
+            decoration: BoxDecoration(
+              color: cs.surface,
+              borderRadius: BorderRadius.circular(24),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.35),
+                  blurRadius: 24,
+                  offset: const Offset(0, 10),
+                ),
+              ],
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: Stack(
+              children: [
+                PageView.builder(
+                  controller: _pageController,
+                  itemCount: widget.banners.length,
+                  onPageChanged: (idx) {
+                    setState(() => _currentPage = idx);
+                  },
+                  itemBuilder: (ctx, i) {
+                    final b = widget.banners[i];
+                    return GestureDetector(
+                      onTap: () => widget.onTapBanner(b),
+                      child: b.type == BannerType.discount
+                          ? _DiscountBannerArtwork(banner: b)
+                          : Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                Image.network(
+                                  b.imageUrl,
+                                  fit: BoxFit.cover,
+                                  errorBuilder: (_, __, ___) => Container(
+                                    color: cs.inverseSurface,
+                                    child: const Icon(
+                                      Icons.image_rounded,
+                                      size: 48,
+                                      color: Colors.white54,
+                                    ),
+                                  ),
+                                ),
+                                Container(
+                                  decoration: BoxDecoration(
+                                    gradient: LinearGradient(
+                                      begin: Alignment.topCenter,
+                                      end: Alignment.bottomCenter,
+                                      stops: const [0.0, 0.45, 1.0],
+                                      colors: [
+                                        Colors.black.withValues(alpha: 0.25),
+                                        Colors.transparent,
+                                        Colors.black.withValues(alpha: 0.88),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                                Positioned(
+                                  top: 16,
+                                  left: 16,
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 10, vertical: 4),
+                                    decoration: BoxDecoration(
+                                      color: b.type == BannerType.shop
+                                          ? cs.primary
+                                          : Colors.black87,
+                                      borderRadius: BorderRadius.circular(20),
+                                    ),
+                                    child: Text(
+                                      b.type == BannerType.shop
+                                          ? 'QUÁN ĐỀ XUẤT'
+                                          : 'QUẢNG CÁO',
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.bold,
+                                        letterSpacing: 0.5,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                Positioned(
+                                  left: 16,
+                                  right: 16,
+                                  bottom: 20,
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        b.title,
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 18,
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                      if (b.type == BannerType.shop &&
+                                          b.shopAddress != null &&
+                                          b.shopAddress!.isNotEmpty) ...[
+                                        const SizedBox(height: 4),
+                                        Row(
+                                          children: [
+                                            const Icon(
+                                                Icons.location_on_rounded,
+                                                size: 14,
+                                                color: Colors.white70),
+                                            const SizedBox(width: 4),
+                                            Expanded(
+                                              child: Text(
+                                                b.shopAddress!,
+                                                style: const TextStyle(
+                                                    color: Colors.white70,
+                                                    fontSize: 13),
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ],
+                                      const SizedBox(height: 10),
+                                      if (b.type == BannerType.shop)
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 14, vertical: 8),
+                                          decoration: BoxDecoration(
+                                            color: cs.primary,
+                                            borderRadius:
+                                                BorderRadius.circular(12),
+                                          ),
+                                          child: const Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              Text(
+                                                'Xem chi tiết quán',
+                                                style: TextStyle(
+                                                    color: Colors.white,
+                                                    fontWeight: FontWeight.w600,
+                                                    fontSize: 13),
+                                              ),
+                                              SizedBox(width: 6),
+                                              Icon(Icons.arrow_forward_rounded,
+                                                  size: 15,
+                                                  color: Colors.white),
+                                            ],
+                                          ),
+                                        )
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                    );
+                  },
+                ),
+
+                // Nút đóng góc phải trên
+                Positioned(
+                  top: 12,
+                  right: 12,
+                  child: Material(
+                    color: Colors.black.withValues(alpha: 0.5),
+                    shape: const CircleBorder(),
+                    child: InkWell(
+                      customBorder: const CircleBorder(),
+                      onTap: () => Navigator.of(context).pop(),
+                      child: const Padding(
+                        padding: EdgeInsets.all(7),
+                        child: Icon(Icons.close_rounded,
+                            size: 18, color: Colors.white),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+          // Chỉ số chấm trang nếu có từ 2 banner trở lên
+          if (widget.banners.length >= 2) ...[
+            const SizedBox(height: 12),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: List.generate(widget.banners.length, (idx) {
+                final isSelected = idx == _currentPage;
+                return AnimatedContainer(
+                  duration: const Duration(milliseconds: 300),
+                  margin: const EdgeInsets.symmetric(horizontal: 4),
+                  width: isSelected ? 22 : 7,
+                  height: 7,
+                  decoration: BoxDecoration(
+                    color: isSelected
+                        ? cs.primary
+                        : Colors.white.withValues(alpha: 0.5),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                );
+              }),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _DiscountBannerArtwork extends StatelessWidget {
+  final BannerEntity banner;
+
+  const _DiscountBannerArtwork({required this.banner});
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = context.colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    final startAt = banner.discountStartAt;
+    final endAt = banner.discountEndAt;
+    final validity = startAt != null && endAt != null
+        ? '${AppFormatters.formatDateDdMmYyyy(startAt)} – ${AppFormatters.formatDateDdMmYyyy(endAt)}'
+        : endAt != null
+            ? 'Đến ${AppFormatters.formatDateDdMmYyyy(endAt)}'
+            : 'Ưu đãi có thời hạn';
+
+    return Container(
+      width: double.infinity,
+      height: double.infinity,
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [cs.inverseSurface, cs.primary, cs.primaryContainer],
+        ),
+      ),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          Positioned(
+            top: -65,
+            right: -55,
+            child: Container(
+              width: 210,
+              height: 210,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: cs.onPrimary.withValues(alpha: 0.07),
+              ),
+            ),
+          ),
+          Positioned(
+            bottom: 85,
+            left: -48,
+            child: Container(
+              width: 150,
+              height: 150,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: cs.onPrimary.withValues(alpha: 0.06),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(24, 28, 24, 24),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(Icons.content_cut_rounded,
+                        color: cs.onPrimary, size: 20),
+                    const SizedBox(width: 8),
+                    Text(
+                      'BARBERSMART  •  ƯU ĐÃI',
+                      style: textTheme.labelLarge?.copyWith(
+                        color: cs.onPrimary,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.7,
+                      ),
+                    ),
+                    const Spacer(),
+                    Icon(Icons.auto_awesome_rounded,
+                        color: cs.onPrimary.withValues(alpha: 0.85), size: 22),
+                  ],
+                ),
+                const Spacer(),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: cs.onPrimary,
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Text(
+                    'GIẢM ${banner.discountPercent}%',
+                    style: textTheme.labelLarge?.copyWith(
+                      color: cs.primary,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: 0.5,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  banner.discountName.isNotEmpty
+                      ? banner.discountName
+                      : banner.title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: textTheme.headlineSmall?.copyWith(
+                    color: cs.onPrimary,
+                    fontWeight: FontWeight.w800,
+                    height: 1.12,
+                  ),
+                ),
+                const SizedBox(height: 18),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  decoration: BoxDecoration(
+                    color: cs.onPrimary.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: cs.onPrimary.withValues(alpha: 0.45),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(Icons.confirmation_number_outlined,
+                          color: cs.onPrimary, size: 20),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'MÃ ƯU ĐÃI',
+                              style: textTheme.labelSmall?.copyWith(
+                                color: cs.onPrimary.withValues(alpha: 0.75),
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 0.8,
+                              ),
+                            ),
+                            Text(
+                              banner.discountCode.isNotEmpty
+                                  ? banner.discountCode
+                                  : 'Áp dụng ưu đãi',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: textTheme.titleMedium?.copyWith(
+                                color: cs.onPrimary,
+                                fontWeight: FontWeight.w900,
+                                letterSpacing: 1.2,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Icon(Icons.copy_rounded,
+                          color: cs.onPrimary.withValues(alpha: 0.8), size: 18),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Icon(Icons.schedule_rounded,
+                        color: cs.onPrimary.withValues(alpha: 0.8), size: 16),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        validity,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: textTheme.bodySmall?.copyWith(
+                          color: cs.onPrimary.withValues(alpha: 0.85),
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 18),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+                  decoration: BoxDecoration(
+                    color: cs.onPrimary,
+                    borderRadius: BorderRadius.circular(13),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        'Khám phá ưu đãi',
+                        style: textTheme.labelLarge?.copyWith(
+                          color: cs.primary,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Icon(Icons.arrow_forward_rounded,
+                          size: 17, color: cs.primary),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }

@@ -19,6 +19,7 @@ class MyBookingsPage extends StatefulWidget {
 
 class _MyBookingsPageState extends State<MyBookingsPage> {
   List<BookingEntity> _bookings = [];
+  final Set<String> _ratingSavingIds = {};
   bool _loading = true;
 
   @override
@@ -89,6 +90,37 @@ class _MyBookingsPageState extends State<MyBookingsPage> {
     );
   }
 
+  Future<void> _rateBooking(BookingEntity booking, int rating) async {
+    final user = context.read<AuthCubit>().state.user;
+    if (user == null || _ratingSavingIds.contains(booking.id)) return;
+    setState(() => _ratingSavingIds.add(booking.id));
+    final result = await sl<BookingRepository>().rateBarber(
+      bookingId: booking.id,
+      customerId: user.id,
+      rating: rating,
+    );
+    if (!mounted) return;
+    setState(() => _ratingSavingIds.remove(booking.id));
+    result.fold(
+      onFailure: (failure) => ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(failure.message),
+          backgroundColor: context.colorScheme.error,
+        ),
+      ),
+      onSuccess: (updated) {
+        final index = _bookings.indexWhere((b) => b.id == updated.id);
+        if (index != -1) setState(() => _bookings[index] = updated);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Cảm ơn bạn đã đánh giá ${booking.barberName}!'),
+            backgroundColor: context.colorScheme.primary,
+          ),
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = context.colorScheme;
@@ -124,22 +156,70 @@ class _MyBookingsPageState extends State<MyBookingsPage> {
         ],
       ),
       body: _loading
-          ? const Center(
-              child: CircularProgressIndicator(),
-            )
-          : _bookings.isEmpty
-              ? Center(
-                  child: Text(
-                    'Bạn chưa có lịch cắt tóc nào.',
-                    style: tt.bodyMuted,
+          ? const Center(child: CircularProgressIndicator())
+          : DefaultTabController(
+              length: 3,
+              child: Column(
+                children: [
+                  TabBar(
+                    labelColor: cs.primary,
+                    tabs: [
+                      Tab(text: 'Đã đặt (${_scheduledBookings.length})'),
+                      Tab(text: 'Hoàn thành (${_completedBookings.length})'),
+                      Tab(text: 'Đã huỷ (${_cancelledBookings.length})'),
+                    ],
                   ),
-                )
-              : ListView.separated(
-                  padding: const EdgeInsets.all(16),
-                  itemCount: _bookings.length,
-                  separatorBuilder: (_, __) => const SizedBox(height: 12),
-                  itemBuilder: (ctx, i) => _buildBookingCard(ctx, _bookings[i]),
-                ),
+                  Expanded(
+                    child: TabBarView(
+                      children: [
+                        _buildBookingList(
+                          _scheduledBookings,
+                          'Bạn chưa có lịch đặt sắp tới.',
+                        ),
+                        _buildBookingList(
+                          _completedBookings,
+                          'Bạn chưa có lịch nào hoàn thành.',
+                        ),
+                        _buildBookingList(
+                          _cancelledBookings,
+                          'Bạn chưa có lịch đã huỷ.',
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+    );
+  }
+
+  List<BookingEntity> get _scheduledBookings => _bookings
+      .where(
+        (b) =>
+            b.status != BookingStatus.completed &&
+            b.status != BookingStatus.cancelled,
+      )
+      .toList();
+
+  List<BookingEntity> get _completedBookings =>
+      _bookings.where((b) => b.status == BookingStatus.completed).toList();
+
+  List<BookingEntity> get _cancelledBookings =>
+      _bookings.where((b) => b.status == BookingStatus.cancelled).toList();
+
+  Widget _buildBookingList(List<BookingEntity> bookings, String emptyMessage) {
+    final tt = context.appTextStyles;
+    if (bookings.isEmpty) {
+      return Center(child: Text(emptyMessage, style: tt.bodyMuted));
+    }
+    return RefreshIndicator(
+      onRefresh: _load,
+      child: ListView.separated(
+        padding: const EdgeInsets.all(16),
+        itemCount: bookings.length,
+        separatorBuilder: (_, __) => const SizedBox(height: 12),
+        itemBuilder: (ctx, i) => _buildBookingCard(ctx, bookings[i]),
+      ),
     );
   }
 
@@ -252,6 +332,71 @@ class _MyBookingsPageState extends State<MyBookingsPage> {
               ],
             ],
           ),
+          if (b.status == BookingStatus.completed) ...[
+            const SizedBox(height: 12),
+            _buildBarberRating(context, b),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildBarberRating(BuildContext context, BookingEntity booking) {
+    final cs = context.colorScheme;
+    final tt = context.appTextStyles;
+    final appColors = context.appColors;
+    final rating = booking.barberRating;
+    final isSaving = _ratingSavingIds.contains(booking.id);
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              rating == null
+                  ? 'Đánh giá Barber ${booking.barberName}'
+                  : 'Bạn đã đánh giá Barber',
+              style: tt.bodySmallStrong,
+            ),
+          ),
+          if (isSaving)
+            const SizedBox(
+              width: 20,
+              height: 20,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          else
+            for (var star = 1; star <= 5; star++)
+              IconButton(
+                visualDensity: VisualDensity.compact,
+                constraints: const BoxConstraints.tightFor(
+                  width: 30,
+                  height: 34,
+                ),
+                padding: EdgeInsets.zero,
+                tooltip: rating == null ? 'Đánh giá $star sao' : null,
+                onPressed:
+                    rating == null ? () => _rateBooking(booking, star) : null,
+                icon: Icon(
+                  rating != null && star <= rating
+                      ? Icons.star_rounded
+                      : rating == null
+                          ? Icons.star_outline_rounded
+                          : Icons.star_border_rounded,
+                  color: appColors.starRating,
+                  size: 24,
+                ),
+              ),
+          if (rating != null)
+            Padding(
+              padding: const EdgeInsets.only(left: 4),
+              child: Text('$rating/5', style: tt.captionMuted),
+            ),
         ],
       ),
     );

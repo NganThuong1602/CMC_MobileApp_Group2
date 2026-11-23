@@ -241,10 +241,23 @@
 - **Xác thực toàn diện:**
   - `flutter analyze` đạt 0 lỗi (`No issues found!`), `flutter test` toàn bộ 4 bài test vượt qua, `npm --prefix backend run build` pass 100%.
 
+### 19. Bản cập nhật v4.7 — Popup ảnh cá nhân trong suốt, Banner thông báo đỉnh màn hình dẫn thẳng vào Chat, Nút Đọc tất cả thông báo & Khắc phục thông báo ngoài app
+- **Popup xem trước Avatar & Ảnh bìa nền trong suốt (`profile_social_page.dart`):**
+  - Tách biệt hành động bấm vào Avatar / Ảnh bìa với nút `Chỉnh sửa`. Khi người dùng bấm vào Avatar hoặc Ảnh bìa trên Trang cá nhân, ứng dụng hiển thị popup ảnh nổi với nền trong suốt `InteractiveViewer` (hỗ trợ zoom, pan) tương tự màn xem trước của Admin. Muốn sửa thông tin vẫn bấm nút "Chỉnh sửa" bên dưới.
+- **Banner thông báo nổi ở ĐỈNH màn hình & Bấm vào mở đúng tin nhắn (`app.dart`):**
+  - Đổi cơ chế hiển thị in-app notification từ SnackBar ở đáy lên thành Banner dạng thẻ nổi ở **ĐỈNH màn hình** (`OverlayEntry` phía trên status bar), có hiệu ứng bóng đổ, bo tròn 16px, icon tin nhắn và nút "Xem".
+  - Khi người dùng bấm vào Banner hoặc nút "Xem", hệ thống tự động kiểm tra `roomId` và điều hướng trực tiếp vào đúng phòng chat (`/chat/:roomId` với Khách hàng hoặc tab Quản lý tư vấn với Manager), thay vì đưa vào trang danh sách thông báo chung.
+- **Nút "Đọc tất cả" trong trang Thông báo (`notifications_page.dart`, `social_repository_impl.dart`, `remote_api_datasource.dart`):**
+  - Bổ sung nút **`Đọc tất cả`** trên `AppBar` của màn hình Thông báo. Khi bấm, toàn bộ thông báo được đánh dấu đã đọc (`PATCH /api/v1/notifications/read-all`) và giao diện chuyển ngay lập tức từ màu xanh sang nền trắng sạch sẽ.
+- **Khắc phục triệt để lỗi thông báo ngoài app trên Android (`notifications.module.ts`, `fcm_service.dart`, `AndroidManifest.xml`, `ic_notification.xml`):**
+  - Tạo vector drawable nhỏ chuẩn `ic_notification.xml` trong `res/drawable/` và cập nhật payload FCM Backend `icon: 'ic_notification'`, sửa triệt để lỗi Android OS drop thông báo do thiếu drawable icon (trước đó trỏ tới `ic_launcher` nằm trong `res/mipmap/`).
+  - Gỡ bỏ điều kiện chặn `getToken()` khi trạng thái quyền chưa cập nhật, đảm bảo token FCM luôn được đồng bộ lên máy chủ ngay khi người dùng đăng nhập hoặc khôi phục phiên.
+  - Làm rõ cơ chế nhận thông báo: thông báo tin nhắn gửi đến người nhận (Quản lý khi khách nhắn, Khách hàng khi quản lý trả lời); tài khoản đang gửi tin sẽ không nhận thông báo đẩy của chính mình.
+
 ---
 
 ## 🚧 Đang làm dở
-- Không có mục nào đang làm dở. Toàn bộ các hạng mục đến **v4.6** đã hoàn thiện 100%.
+- Không có mục nào đang làm dở. Toàn bộ các hạng mục đến **v4.7** đã hoàn thiện 100%.
 
 ---
 
@@ -276,3 +289,55 @@
 Ở lần làm việc tiếp theo (ví dụ kiểm thử thanh toán VietQR SePay thực tế, đóng gói file `.apk` / `.aab` đăng CH Play, hoặc tinh chỉnh thêm nghiệp vụ), bạn chỉ cần copy câu lệnh sau gửi lại cho tôi:
 
 > **"Hãy đọc file `progress_report.md` và `project_prompt.md`, kiểm tra trạng thái kết nối hiện tại của dự án BarberSmart và hỗ trợ tôi kiểm thử luồng đặt lịch / thanh toán SePay hoặc đóng gói bản cài đặt Android APK."**
+
+---
+
+## Cập nhật công việc — 24/11/2026
+
+### Sửa lỗi từ chối yêu cầu mở quán ở trang Admin
+- `mobile/lib/presentation/pages/admin/admin_hub_page.dart`: Chuyển hộp thoại nhập lý do sang widget có vòng đời riêng để `TextEditingController` chỉ được giải phóng khi hộp thoại đã đóng hoàn toàn. Bổ sung cuộn nội dung để hộp thoại dùng được khi bàn phím mở trên màn hình nhỏ.
+- Giữ bắt buộc nhập lý do và giữ nguyên luồng gửi lý do qua API thông báo cho người đăng ký.
+
+### Tinh gọn trang Hồ sơ
+- `mobile/lib/presentation/pages/account/account_page.dart`: Bỏ dòng “Lịch sử đăng ký quán” và import màn hình lịch sử không còn dùng. Dòng “Đăng ký quán” cùng kiểm tra trạng thái hồ sơ sau khi quay lại vẫn giữ nguyên.
+
+### Bắt buộc ghi chú và thông báo khi admin xoá quán
+- `mobile/lib/presentation/pages/admin/admin_hub_page.dart`: Hộp thoại xoá quán yêu cầu ghi chú, gửi ghi chú kèm yêu cầu xoá và giải thích rằng chủ quán/Barber sẽ được chuyển về vai trò Khách hàng.
+- `backend/src/modules/shops/shops.module.ts`: Chặn API xoá quán đang hoạt động nếu thiếu lý do; thông báo cho quản lý có nội dung “Quán của bạn đã bị xoá do: …” kèm ghi chú đã nhập.
+
+### Tách banner giảm giá khỏi banner ảnh
+- `mobile/lib/domain/entities/banner_entity.dart`: Đọc mã giảm giá, tên ưu đãi, phần trăm và thời gian bắt đầu/kết thúc từ dữ liệu quan hệ của banner.
+- `mobile/lib/presentation/pages/admin/admin_hub_page.dart`: Banner giảm giá không gửi URL ảnh khi tạo; danh sách chọn mã chỉ gồm ưu đãi đang có hiệu lực.
+- `backend/src/modules/banners/banners.module.ts`: Banner giảm giá lưu URL ảnh rỗng và chỉ được phát hành trong khoảng thời gian bắt đầu/kết thúc của mã.
+- `mobile/lib/presentation/pages/home/home_page.dart`: Popup ưu đãi dùng banner đồ hoạ tự dựng theo màu xanh BarberSmart; hiển thị tên ưu đãi, phần trăm, mã và thời hạn, không tải ảnh. Banner quán và banner ảnh tiếp tục dùng ảnh như trước.
+- `mobile/lib/presentation/pages/admin/admin_hub_page.dart`: Danh sách quản lý banner dùng thẻ giảm giá tự dựng cho loại ưu đãi, kèm mã và thời hạn; loại banner này không còn tải ảnh.
+- Chuẩn hoá định dạng bốn file Dart đã sửa bằng `dart format`; đang chạy lượt kiểm tra tĩnh cuối cho mobile và backend.
+- `npm.cmd run build` phát hiện lỗi kiểm tra chuỗi trong phần bắt buộc ghi chú; đã đổi sang kiểm tra `length === 0` và sẽ chạy build lại.
+- Phân tích bốn file Dart đã sửa, tìm thấy import không dùng trong `home_page.dart` và đã loại bỏ; build backend chạy lại thành công.
+- Rà toàn bộ mobile tìm thêm bốn cảnh báo unused ở màn lịch sử hồ sơ và khung điều hướng; đã dọn các import/biến không dùng nhưng vẫn giữ file màn hình lịch sử để không xoá nghiệp vụ cũ.
+- Củng cố thông báo xoá quán: fallback cũng bắt buộc có ghi chú, thông báo chứa đúng lý do; metadata phân biệt quán bị xoá với hồ sơ bị từ chối để màn thông báo hiện đúng tiêu đề.
+- Kiểm tra cuối: `dart analyze` (`mobile/`) báo `No issues found!`; `npm.cmd run build` (`backend/`) thành công; `git diff --check` không phát hiện lỗi khoảng trắng.
+
+### Yêu cầu bổ sung — 24/11/2026
+- `mobile/lib/presentation/widgets/image_picker_widgets.dart`: Mở rộng bộ chọn ảnh đơn để nhận tỉ lệ khung tuỳ chỉnh; dùng cho banner 3:4, đồng bộ khung căn chỉnh khi chọn thư viện/camera và khung xem trước khi nhập URL.
+- Thêm API `PATCH /banners/admin/:id` và luồng repository cập nhật tiêu đề/ảnh/quán/mã ưu đãi; backend vẫn giữ loại banner hiện tại khi chỉnh sửa.
+- `mobile/lib/presentation/pages/admin/admin_hub_page.dart`: Admin tạo banner ảnh bằng thư viện hoặc URL, xem trước trong khung 3:4 và có thể căn ảnh khi tải lên; thêm thao tác chỉnh sửa banner cho cả ba loại.
+- Hoàn thiện luồng đánh giá Barber: dữ liệu Barber có số lượt đánh giá; lịch hoàn thành lưu đánh giá và tổng hợp trung bình; màn chọn Barber, chi tiết quán và quản lý nhân sự chỉ hiện sao khi có đánh giá thật.
+- Thêm bảng lượt thích bài đăng và API bật/tắt lượt thích; API feed trả tổng lượt thích cùng trạng thái đã thích của tài khoản hiện tại. Bổ sung trường dữ liệu tương ứng ở mobile để kết nối hai màn bài đăng.
+- `mobile/lib/presentation/pages/highlights/highlights_page.dart` và `profile_social_page.dart`: Thêm nút tim cùng số lượt thích trên bài đăng; trạng thái và số lượt cập nhật ngay sau khi gửi.
+- Thông báo lịch mới của Barber mang theo ngày và mã lịch; chạm vào thông báo hoặc banner nổi mở đúng ngày trong màn lịch và tự mở chi tiết lịch hẹn.
+- Màn lịch Barber tải heatmap và lịch theo ngày từ dữ liệu đặt lịch; thêm điều hướng tháng trước/sau và bộ chọn ngày để xem tháng/năm khác.
+- Bổ sung trạng thái đánh giá khi đọc danh sách Barber trong chi tiết quán; hoàn tất điều hướng trực tiếp tới lịch cả khi mở push từ nền hoặc khởi động nguội.
+- Kiểm tra cuối: `dart analyze` trên toàn mobile báo `No issues found!`; `npm.cmd run build` backend thành công; `git diff --check` không báo lỗi khoảng trắng. Chưa chạy app trên thiết bị để kiểm tra trực quan.
+- Sửa lỗi đăng banner ảnh: bỏ controller tiêu đề tự huỷ trong lúc sheet còn hoàn tất animation; chặn gửi lặp và chỉ tải lại dữ liệu/gọi callback sau khi sheet đã đóng.
+- Xác nhận sau sửa: `dart analyze` không có lỗi; `git diff --check` không phát hiện lỗi khoảng trắng.
+
+### Tương tác bài viết và căn chỉnh ảnh — 24/11/2026
+- `mobile/lib/presentation/pages/highlights/highlights_page.dart` và `profile_social_page.dart`: Đặt nút Thích và Bình luận cùng một hàng trên mỗi bài viết.
+- `backend/src/database/entities/enums.ts`, `community.module.ts`, `notifications.module.ts`: Khi người khác thích hoặc bình luận bài viết, tạo thông báo cho tác giả với tên người tương tác và metadata chứa bài viết đích; không gửi thông báo khi tác giả tự tương tác hoặc khi bỏ thích.
+- `mobile/lib/data/models/app_models.dart`, `notifications_page.dart`, `app.dart`, `app_router.dart`: Nhận thông báo tương tác, điều hướng từ danh sách thông báo, banner trong ứng dụng và thông báo FCM tới trang cá nhân và bài viết tương ứng.
+- `mobile/lib/presentation/pages/account/profile_social_page.dart`: Đưa bài viết đích lên đầu danh sách và cuộn tới bài đó khi mở từ thông báo.
+- `mobile/lib/presentation/widgets/image_picker_widgets.dart`: Giữ nguyên toàn bộ ảnh nguồn trong bước căn chỉnh; có thể kéo/phóng để chọn vùng, chỉ xuất phần nằm trong khung khi xác nhận.
+- Đang định dạng và phân tích tĩnh các file đã sửa; chưa chạy kiểm thử tự động.
+- `highlights_page.dart`: Sửa ngoặc đóng bị thiếu trong hai widget nút sau khi chạy bộ định dạng Dart trực tiếp.
+- Kiểm tra cuối: `dart analyze` toàn bộ mobile báo `No issues found!`; `npm.cmd run build` backend thành công; `git diff --check` không phát hiện lỗi khoảng trắng. Không chạy kiểm thử tự động.

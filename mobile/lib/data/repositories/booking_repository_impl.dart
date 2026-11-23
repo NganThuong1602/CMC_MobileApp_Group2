@@ -437,6 +437,76 @@ class BookingRepositoryImpl implements BookingRepository {
   }
 
   @override
+  Future<Result<BookingEntity>> rateBarber({
+    required String bookingId,
+    required String customerId,
+    required int rating,
+  }) async {
+    if (rating < 1 || rating > 5) {
+      return Result.failure(
+        const ValidationFailure('Số sao đánh giá phải từ 1 đến 5'),
+      );
+    }
+    try {
+      final updated = await remote.rateBarberBooking(
+        bookingId: bookingId,
+        rating: rating,
+      );
+      final bookingIndex = db.bookings.indexWhere((b) => b.id == bookingId);
+      if (bookingIndex != -1) db.bookings[bookingIndex] = updated;
+      return Result.success(updated);
+    } on DioException catch (e) {
+      if (e.response != null) {
+        return Result.failure(
+          ConflictFailure(_extractDioError(e, 'Không thể gửi đánh giá')),
+        );
+      }
+    } catch (_) {}
+
+    final bookingIndex = db.bookings.indexWhere(
+      (b) => b.id == bookingId && b.customerId == customerId,
+    );
+    if (bookingIndex == -1) {
+      return Result.failure(const ValidationFailure('Không tìm thấy lịch hẹn'));
+    }
+    final booking = db.bookings[bookingIndex];
+    if (booking.status != BookingStatus.completed) {
+      return Result.failure(
+        const ConflictFailure('Chỉ có thể đánh giá lịch đã hoàn thành'),
+      );
+    }
+    if (booking.barberRating != null) {
+      return Result.failure(
+        const ConflictFailure('Bạn đã đánh giá Barber cho lịch này rồi'),
+      );
+    }
+
+    final updated = booking.copyWith(barberRating: rating);
+    db.bookings[bookingIndex] = updated;
+    final barberIndex = db.barbers.indexWhere((b) => b.id == booking.barberId);
+    if (barberIndex != -1) {
+      final barber = db.barbers[barberIndex];
+      final ratedBookings = db.bookings
+          .where(
+            (b) =>
+                b.barberId == booking.barberId &&
+                b.status == BookingStatus.completed &&
+                b.barberRating != null,
+          )
+          .toList();
+      final average = ratedBookings.isEmpty
+          ? 0.0
+          : ratedBookings.fold<int>(0, (sum, b) => sum + b.barberRating!) /
+              ratedBookings.length;
+      db.barbers[barberIndex] = barber.copyWith(
+        rating: average,
+        ratingCount: ratedBookings.length,
+      );
+    }
+    return Result.success(updated);
+  }
+
+  @override
   Future<Result<BookingEntity>> confirmBookingPaidByBarber({
     required String bookingId,
     required String barberUserId,

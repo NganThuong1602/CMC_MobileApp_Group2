@@ -138,7 +138,16 @@ export class NotificationsService {
       type: String(type),
     };
     if (!metadata) return data;
-    for (const key of ['shopId', 'roomId', 'bookingId', 'barberId', 'approved']) {
+    for (const key of [
+      'shopId',
+      'roomId',
+      'bookingId',
+      'bookingDate',
+      'barberId',
+      'approved',
+      'postId',
+      'postAuthorId',
+    ]) {
       if (metadata[key] !== undefined && metadata[key] !== null) {
         data[key] = String(metadata[key]);
       }
@@ -210,7 +219,7 @@ export class NotificationsService {
               priority: 'high',
               notification: {
                 channelId: 'barbersmart_notifications',
-                icon: 'ic_launcher',
+                icon: 'ic_notification',
                 sound: 'default',
                 defaultSound: true,
               },

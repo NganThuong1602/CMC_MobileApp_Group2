@@ -27,6 +27,11 @@ abstract class SocialRepository {
     required String authorId,
   });
 
+  Future<Result<PostEntity>> togglePostLike({
+    required String postId,
+    required String userId,
+  });
+
   Future<Result<PostCommentEntity>> addPostComment({
     required String postId,
     required String authorId,
@@ -64,5 +69,6 @@ abstract class SocialRepository {
   );
 
   Future<Result<void>> markNotificationRead(String notificationId);
-}
 
+  Future<Result<void>> markAllNotificationsRead(String userId);
+}

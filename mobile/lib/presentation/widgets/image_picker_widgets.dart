@@ -29,11 +29,13 @@ String _extractUploadError(Object error) {
 class _ImageCropAdjustDialog extends StatefulWidget {
   final Uint8List imageBytes;
   final bool isSquareAvatar;
+  final double? aspectRatio;
   final String title;
 
   const _ImageCropAdjustDialog({
     required this.imageBytes,
     required this.isSquareAvatar,
+    this.aspectRatio,
     required this.title,
   });
 
@@ -47,6 +49,38 @@ class _ImageCropAdjustDialogState extends State<_ImageCropAdjustDialog> {
   double _baseScale = 1.0;
   Offset _offset = Offset.zero;
   bool _exporting = false;
+  double? _imageAspectRatio;
+
+  @override
+  void initState() {
+    super.initState();
+    _readImageAspectRatio();
+  }
+
+  Future<void> _readImageAspectRatio() async {
+    ui.Codec? codec;
+    try {
+      codec = await ui.instantiateImageCodec(widget.imageBytes);
+      final frame = await codec.getNextFrame();
+      final ratio = frame.image.width / frame.image.height;
+      frame.image.dispose();
+      codec.dispose();
+      codec = null;
+      if (mounted && ratio.isFinite && ratio > 0) {
+        setState(() => _imageAspectRatio = ratio);
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _imageAspectRatio = widget.isSquareAvatar
+              ? 1.0
+              : (widget.aspectRatio ?? (16.0 / 9.0));
+        });
+      }
+    } finally {
+      codec?.dispose();
+    }
+  }
 
   void _resetTransform() {
     setState(() {
@@ -57,26 +91,29 @@ class _ImageCropAdjustDialogState extends State<_ImageCropAdjustDialog> {
   }
 
   Future<void> _confirmCrop() async {
+    if (!mounted || _exporting) return;
     setState(() => _exporting = true);
     try {
       await Future<void>.delayed(const Duration(milliseconds: 30));
+      if (!mounted) return;
       final boundary = _cropBoundaryKey.currentContext?.findRenderObject()
           as RenderRepaintBoundary?;
       if (boundary == null) {
-        if (mounted) Navigator.of(context).pop(widget.imageBytes);
+        Navigator.of(context).pop(null);
         return;
       }
       final ui.Image image = await boundary.toImage(pixelRatio: 2.2);
       final ByteData? byteData =
           await image.toByteData(format: ui.ImageByteFormat.png);
+      image.dispose();
       if (!mounted) return;
-      if (byteData != null) {
-        Navigator.of(context).pop(byteData.buffer.asUint8List());
-      } else {
-        Navigator.of(context).pop(widget.imageBytes);
+      if (byteData == null) {
+        Navigator.of(context).pop(null);
+        return;
       }
+      Navigator.of(context).pop(byteData.buffer.asUint8List());
     } catch (_) {
-      if (mounted) Navigator.of(context).pop(widget.imageBytes);
+      if (mounted) Navigator.of(context).pop(null);
     }
   }
 
@@ -84,85 +121,160 @@ class _ImageCropAdjustDialogState extends State<_ImageCropAdjustDialog> {
   Widget build(BuildContext context) {
     final cs = context.colorScheme;
     final tt = context.appTextStyles;
-    final screenWidth = MediaQuery.of(context).size.width;
-    final maxBoxWidth = math.min(screenWidth - 64, 300.0);
-    final cropWidth = maxBoxWidth;
-    final cropHeight =
-        widget.isSquareAvatar ? maxBoxWidth : (maxBoxWidth * 9.0 / 16.0);
+    final media = MediaQuery.of(context);
+    final maxCanvasWidth = math.min(media.size.width - 64, 300.0);
+    final maxCanvasHeight = math.min(media.size.height * 0.46, 400.0);
+    final targetAspectRatio =
+        widget.isSquareAvatar ? 1.0 : (widget.aspectRatio ?? (16.0 / 9.0));
+    final imageAspectRatio = _imageAspectRatio;
+
+    if (imageAspectRatio == null) {
+      return AlertDialog(
+        title: Text('Căn chỉnh ảnh', style: tt.dialogTitle),
+        content: const SizedBox(
+          height: 180,
+          child: Center(child: CircularProgressIndicator()),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(null),
+            child: const Text('Huỷ'),
+          ),
+        ],
+      );
+    }
+
+    final canvasWidth = math.min(
+      maxCanvasWidth,
+      maxCanvasHeight * imageAspectRatio,
+    );
+    final canvasHeight = canvasWidth / imageAspectRatio;
+    final cropWidth = math.min(canvasWidth, canvasHeight * targetAspectRatio);
+    final cropHeight = cropWidth / targetAspectRatio;
+    final cropRect = Rect.fromCenter(
+      center: Offset(canvasWidth / 2, canvasHeight / 2),
+      width: cropWidth,
+      height: cropHeight,
+    );
+
+    Offset clampOffset(Offset nextOffset, double scale) {
+      final maxX = math.max(0.0, (canvasWidth * scale - cropWidth) / 2);
+      final maxY = math.max(0.0, (canvasHeight * scale - cropHeight) / 2);
+      return Offset(
+        nextOffset.dx.clamp(-maxX, maxX).toDouble(),
+        nextOffset.dy.clamp(-maxY, maxY).toDouble(),
+      );
+    }
+
+    Widget imageAtCanvasSize() => Image.memory(
+          widget.imageBytes,
+          width: canvasWidth,
+          height: canvasHeight,
+          fit: BoxFit.fill,
+        );
 
     return AlertDialog(
       insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
-      title: Text(
-        'Căn chỉnh ảnh',
-        style: tt.dialogTitle,
-      ),
+      title: Text('Căn chỉnh ảnh', style: tt.dialogTitle),
       content: SizedBox(
-        width: 340,
+        width: maxCanvasWidth + 16,
         child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               Center(
-                child: Container(
-                  width: cropWidth + 4,
-                  height: cropHeight + 4,
-                  decoration: BoxDecoration(
-                    border: Border.all(color: cs.primary, width: 2),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(8),
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onScaleStart: (_) {
+                    _baseScale = _scale;
+                  },
+                  onScaleUpdate: (details) {
+                    final nextScale = (details.scale - 1.0).abs() > 0.01
+                        ? (_baseScale * details.scale)
+                            .clamp(1.0, 4.0)
+                            .toDouble()
+                        : _scale;
+                    final nextOffset = Offset(
+                      _offset.dx + details.focalPointDelta.dx,
+                      _offset.dy + details.focalPointDelta.dy,
+                    );
+                    setState(() {
+                      _scale = nextScale;
+                      _offset = clampOffset(nextOffset, nextScale);
+                    });
+                  },
+                  child: SizedBox(
+                    width: canvasWidth,
+                    height: canvasHeight,
                     child: Stack(
-                      fit: StackFit.expand,
+                      clipBehavior: Clip.hardEdge,
                       children: [
-                        RepaintBoundary(
-                          key: _cropBoundaryKey,
-                          child: Container(
-                            width: cropWidth,
-                            height: cropHeight,
-                            color: cs.inverseSurface,
-                            child: GestureDetector(
-                              behavior: HitTestBehavior.opaque,
-                              onScaleStart: (_) {
-                                _baseScale = _scale;
-                              },
-                              onScaleUpdate: (details) {
-                                setState(() {
-                                  if ((details.scale - 1.0).abs() > 0.01) {
-                                    _scale = (_baseScale * details.scale)
-                                        .clamp(0.8, 4.0);
-                                  }
-                                  _offset = Offset(
-                                    (_offset.dx + details.focalPointDelta.dx)
-                                        .clamp(-260.0, 260.0),
-                                    (_offset.dy + details.focalPointDelta.dy)
-                                        .clamp(-260.0, 260.0),
-                                  );
-                                });
-                              },
-                              child: ClipRect(
-                                child: Transform.translate(
-                                  offset: _offset,
-                                  child: Transform.scale(
-                                    scale: _scale,
-                                    child: Image.memory(
-                                      widget.imageBytes,
-                                      width: cropWidth,
-                                      height: cropHeight,
-                                      fit: BoxFit.cover,
+                        Positioned(
+                          left: _offset.dx,
+                          top: _offset.dy,
+                          width: canvasWidth,
+                          height: canvasHeight,
+                          child: Transform.scale(
+                            scale: _scale,
+                            alignment: Alignment.center,
+                            child: imageAtCanvasSize(),
+                          ),
+                        ),
+                        Positioned(
+                          left: cropRect.left,
+                          top: cropRect.top,
+                          width: cropWidth,
+                          height: cropHeight,
+                          child: ClipRect(
+                            child: RepaintBoundary(
+                              key: _cropBoundaryKey,
+                              child: Stack(
+                                clipBehavior: Clip.hardEdge,
+                                children: [
+                                  Positioned(
+                                    left: _offset.dx - cropRect.left,
+                                    top: _offset.dy - cropRect.top,
+                                    width: canvasWidth,
+                                    height: canvasHeight,
+                                    child: Transform.scale(
+                                      scale: _scale,
+                                      alignment: Alignment.center,
+                                      child: imageAtCanvasSize(),
                                     ),
                                   ),
-                                ),
+                                ],
                               ),
                             ),
                           ),
                         ),
-                        // Khung lưới dẫn hướng (không nằm trong RepaintBoundary nên không dính vào ảnh xuất ra)
-                        IgnorePointer(
-                          child: CustomPaint(
-                            painter: _CropGridOverlayPainter(
-                              lineColor: cs.onPrimary.withValues(alpha: 0.45),
-                              showCircleGuide: widget.isSquareAvatar,
+                        Positioned.fill(
+                          child: IgnorePointer(
+                            child: CustomPaint(
+                              painter: _CropMaskPainter(
+                                cropRect: cropRect,
+                                maskColor: cs.scrim.withValues(alpha: 0.58),
+                              ),
+                            ),
+                          ),
+                        ),
+                        Positioned(
+                          left: cropRect.left,
+                          top: cropRect.top,
+                          width: cropWidth,
+                          height: cropHeight,
+                          child: IgnorePointer(
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                border: Border.all(color: cs.primary, width: 2),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: CustomPaint(
+                                painter: _CropGridOverlayPainter(
+                                  lineColor:
+                                      cs.onPrimary.withValues(alpha: 0.55),
+                                  showCircleGuide: widget.isSquareAvatar,
+                                ),
+                              ),
                             ),
                           ),
                         ),
@@ -170,6 +282,12 @@ class _ImageCropAdjustDialogState extends State<_ImageCropAdjustDialog> {
                     ),
                   ),
                 ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Ảnh gốc được giữ nguyên. Di chuyển hoặc phóng to để chọn phần nằm trong khung.',
+                textAlign: TextAlign.center,
+                style: tt.captionMuted,
               ),
               const SizedBox(height: 10),
               Row(
@@ -179,17 +297,23 @@ class _ImageCropAdjustDialogState extends State<_ImageCropAdjustDialog> {
                     tooltip: 'Thu nhỏ',
                     onPressed: () {
                       setState(() {
-                        _scale = (_scale - 0.15).clamp(0.8, 4.0);
+                        _scale = (_scale - 0.15).clamp(1.0, 4.0).toDouble();
+                        _offset = clampOffset(_offset, _scale);
                       });
                     },
                     icon: Icon(Icons.remove_circle_outline, color: cs.primary),
                   ),
                   Expanded(
                     child: Slider(
-                      value: _scale.clamp(0.8, 4.0),
-                      min: 0.8,
+                      value: _scale.clamp(1.0, 4.0).toDouble(),
+                      min: 1.0,
                       max: 4.0,
-                      onChanged: (v) => setState(() => _scale = v),
+                      onChanged: (value) {
+                        setState(() {
+                          _scale = value;
+                          _offset = clampOffset(_offset, _scale);
+                        });
+                      },
                     ),
                   ),
                   IconButton(
@@ -197,7 +321,8 @@ class _ImageCropAdjustDialogState extends State<_ImageCropAdjustDialog> {
                     tooltip: 'Phóng to',
                     onPressed: () {
                       setState(() {
-                        _scale = (_scale + 0.15).clamp(0.8, 4.0);
+                        _scale = (_scale + 0.15).clamp(1.0, 4.0).toDouble();
+                        _offset = clampOffset(_offset, _scale);
                       });
                     },
                     icon: Icon(Icons.add_circle_outline, color: cs.primary),
@@ -217,7 +342,7 @@ class _ImageCropAdjustDialogState extends State<_ImageCropAdjustDialog> {
       actions: [
         TextButton(
           onPressed: _exporting ? null : () => Navigator.of(context).pop(null),
-          child: const Text('Hủy'),
+          child: const Text('Huỷ'),
         ),
         ElevatedButton(
           onPressed: _exporting ? null : _confirmCrop,
@@ -226,6 +351,29 @@ class _ImageCropAdjustDialogState extends State<_ImageCropAdjustDialog> {
       ],
     );
   }
+}
+
+class _CropMaskPainter extends CustomPainter {
+  final Rect cropRect;
+  final Color maskColor;
+
+  const _CropMaskPainter({required this.cropRect, required this.maskColor});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final fullPath = Path()..addRect(Offset.zero & size);
+    final cropPath = Path()..addRect(cropRect);
+    final outsidePath = Path.combine(
+      PathOperation.difference,
+      fullPath,
+      cropPath,
+    );
+    canvas.drawPath(outsidePath, Paint()..color = maskColor);
+  }
+
+  @override
+  bool shouldRepaint(covariant _CropMaskPainter oldDelegate) =>
+      oldDelegate.cropRect != cropRect || oldDelegate.maskColor != maskColor;
 }
 
 class _CropGridOverlayPainter extends CustomPainter {
@@ -285,6 +433,7 @@ class SingleImagePickerField extends StatefulWidget {
   final String? initialUrl;
   final ValueChanged<String> onChanged;
   final bool isCircularPreview;
+  final double? aspectRatio;
   final String? hintText;
 
   const SingleImagePickerField({
@@ -293,6 +442,7 @@ class SingleImagePickerField extends StatefulWidget {
     required this.onChanged,
     this.initialUrl,
     this.isCircularPreview = false,
+    this.aspectRatio,
     this.hintText,
   });
 
@@ -338,6 +488,7 @@ class _SingleImagePickerFieldState extends State<SingleImagePickerField> {
         builder: (_) => _ImageCropAdjustDialog(
           imageBytes: rawBytes,
           isSquareAvatar: widget.isCircularPreview,
+          aspectRatio: widget.aspectRatio,
           title: widget.label,
         ),
       );
@@ -346,8 +497,7 @@ class _SingleImagePickerFieldState extends State<SingleImagePickerField> {
       setState(() => _uploading = true);
       final uploadedUrl = await sl<RemoteApiDataSource>().uploadImageBytes(
         croppedBytes,
-        filename:
-            'barbersmart_${DateTime.now().millisecondsSinceEpoch}.png',
+        filename: 'barbersmart_${DateTime.now().millisecondsSinceEpoch}.png',
       );
       if (!mounted) return;
 
@@ -422,29 +572,31 @@ class _SingleImagePickerFieldState extends State<SingleImagePickerField> {
                 else
                   ClipRRect(
                     borderRadius: BorderRadius.circular(10),
-                    child: Container(
-                      height: 112,
-                      width: double.infinity,
-                      color: cs.primaryContainer,
-                      child: hasPreview
-                          ? Image.network(
-                              _currentUrl,
-                              fit: BoxFit.cover,
-                              errorBuilder: (_, __, ___) => Center(
+                    child: AspectRatio(
+                      aspectRatio: widget.aspectRatio ?? (16.0 / 9.0),
+                      child: Container(
+                        width: double.infinity,
+                        color: cs.primaryContainer,
+                        child: hasPreview
+                            ? Image.network(
+                                _currentUrl,
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, __, ___) => Center(
+                                  child: Icon(
+                                    Icons.broken_image_outlined,
+                                    color: cs.onSurfaceVariant,
+                                    size: 32,
+                                  ),
+                                ),
+                              )
+                            : Center(
                                 child: Icon(
-                                  Icons.broken_image_outlined,
-                                  color: cs.onSurfaceVariant,
-                                  size: 32,
+                                  Icons.image_outlined,
+                                  color: cs.primary,
+                                  size: 34,
                                 ),
                               ),
-                            )
-                          : Center(
-                              child: Icon(
-                                Icons.image_outlined,
-                                color: cs.primary,
-                                size: 34,
-                              ),
-                            ),
+                      ),
                     ),
                   ),
                 if (_uploading)
@@ -655,7 +807,8 @@ class _MultiImagePickerFieldState extends State<MultiImagePickerField> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           backgroundColor: context.colorScheme.error,
-          content: const Text('URL ảnh phải bắt đầu bằng http:// hoặc https://'),
+          content:
+              const Text('URL ảnh phải bắt đầu bằng http:// hoặc https://'),
         ),
       );
       return;

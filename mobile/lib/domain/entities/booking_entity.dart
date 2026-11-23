@@ -21,6 +21,7 @@ class BookingEntity extends Equatable {
   final PaymentMethod paymentMethod;
   final BookingStatus status;
   final bool isPaid;
+  final int? barberRating;
   final String? paymentCode;
   final BookingShift? shift;
   final DateTime createdAt;
@@ -43,6 +44,7 @@ class BookingEntity extends Equatable {
     required this.paymentMethod,
     required this.status,
     required this.isPaid,
+    this.barberRating,
     this.paymentCode,
     this.shift,
     required this.createdAt,
@@ -62,6 +64,7 @@ class BookingEntity extends Equatable {
   BookingEntity copyWith({
     BookingStatus? status,
     bool? isPaid,
+    int? barberRating,
   }) {
     return BookingEntity(
       id: id,
@@ -81,6 +84,7 @@ class BookingEntity extends Equatable {
       paymentMethod: paymentMethod,
       status: status ?? this.status,
       isPaid: isPaid ?? this.isPaid,
+      barberRating: barberRating ?? this.barberRating,
       paymentCode: paymentCode,
       shift: shift,
       createdAt: createdAt,
@@ -100,6 +104,7 @@ class BookingEntity extends Equatable {
         paymentMethod,
         status,
         isPaid,
+        barberRating,
         paymentCode,
         shift,
       ];

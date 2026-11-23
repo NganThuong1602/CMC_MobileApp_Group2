@@ -39,8 +39,11 @@ export class BarberEntity {
   @Column({ type: 'text', default: '' })
   bio!: string;
 
-  @Column({ type: 'float', default: 5.0 })
+  @Column({ type: 'float', default: 0 })
   rating!: number;
+
+  @Column({ name: 'rating_count', type: 'int', default: 0 })
+  ratingCount!: number;
 
   @Column({
     name: 'joined_at',

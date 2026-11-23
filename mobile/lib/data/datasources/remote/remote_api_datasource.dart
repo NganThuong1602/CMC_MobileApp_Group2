@@ -2,6 +2,8 @@ import 'package:dio/dio.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../../core/enums/app_enums.dart';
 import '../../../core/network/api_client.dart';
+import '../../../domain/entities/banner_entity.dart';
+import '../../../domain/entities/review_report_entity.dart';
 import '../../models/app_models.dart';
 
 class ShopDetailBundle {
@@ -177,7 +179,8 @@ class RemoteApiDataSource {
       ),
     );
     final map = Map<String, dynamic>.from(res.data as Map);
-    final urls = (map['urls'] as List?)?.map((e) => e.toString()).toList() ?? [];
+    final urls =
+        (map['urls'] as List?)?.map((e) => e.toString()).toList() ?? [];
     return urls;
   }
 
@@ -343,7 +346,8 @@ class RemoteApiDataSource {
   Future<PaymentTransactionModel> createRegisterShopQr(
     Map<String, dynamic> dto,
   ) async {
-    final res = await apiClient.dio.post('/payments/register-shop-qr', data: dto);
+    final res =
+        await apiClient.dio.post('/payments/register-shop-qr', data: dto);
     return PaymentTransactionModel.fromJson(
       Map<String, dynamic>.from(res.data as Map),
     );
@@ -460,6 +464,17 @@ class RemoteApiDataSource {
 
   Future<BookingModel> cancelBooking(String bookingId) async {
     final res = await apiClient.dio.patch('/bookings/$bookingId/cancel');
+    return BookingModel.fromJson(Map<String, dynamic>.from(res.data as Map));
+  }
+
+  Future<BookingModel> rateBarberBooking({
+    required String bookingId,
+    required int rating,
+  }) async {
+    final res = await apiClient.dio.post(
+      '/bookings/$bookingId/rating',
+      data: {'rating': rating},
+    );
     return BookingModel.fromJson(Map<String, dynamic>.from(res.data as Map));
   }
 
@@ -643,6 +658,11 @@ class RemoteApiDataSource {
     await apiClient.dio.delete('/posts/$postId');
   }
 
+  Future<PostModel> togglePostLike(String postId) async {
+    final res = await apiClient.dio.post('/posts/$postId/like');
+    return PostModel.fromJson(Map<String, dynamic>.from(res.data as Map));
+  }
+
   Future<PostCommentModel> addPostComment({
     required String postId,
     required String content,
@@ -735,10 +755,9 @@ class RemoteApiDataSource {
 
   Future<List<AppNotificationModel>> getMyNotifications() async {
     final res = await apiClient.dio.get('/notifications');
-    final rawList = (res.data is Map
-            ? (res.data as Map)['items']
-            : res.data) as List? ??
-        const [];
+    final rawList =
+        (res.data is Map ? (res.data as Map)['items'] : res.data) as List? ??
+            const [];
     return rawList
         .whereType<Map>()
         .map((m) => AppNotificationModel.fromJson(Map<String, dynamic>.from(m)))
@@ -747,6 +766,10 @@ class RemoteApiDataSource {
 
   Future<void> markNotificationRead(String notificationId) async {
     await apiClient.dio.patch('/notifications/$notificationId/read');
+  }
+
+  Future<void> markAllNotificationsRead() async {
+    await apiClient.dio.patch('/notifications/read-all');
   }
 
   Future<void> registerFcmToken(
@@ -804,10 +827,114 @@ class RemoteApiDataSource {
         'endAt': endAt.toUtc().toIso8601String(),
       },
     );
-    return DiscountCodeModel.fromJson(Map<String, dynamic>.from(res.data as Map));
+    return DiscountCodeModel.fromJson(
+        Map<String, dynamic>.from(res.data as Map));
   }
 
   Future<void> deleteDiscountCode(String id) async {
     await apiClient.dio.delete('/discounts/$id');
+  }
+
+  // ==================== BANNERS ====================
+  Future<List<BannerEntity>> getActiveBanners() async {
+    final res = await apiClient.dio.get('/banners/active');
+    final list = res.data as List? ?? const [];
+    return list
+        .whereType<Map>()
+        .map((m) => BannerEntity.fromJson(Map<String, dynamic>.from(m)))
+        .toList();
+  }
+
+  Future<List<BannerEntity>> getAdminBanners() async {
+    final res = await apiClient.dio.get('/banners/admin');
+    final list = res.data as List? ?? const [];
+    return list
+        .whereType<Map>()
+        .map((m) => BannerEntity.fromJson(Map<String, dynamic>.from(m)))
+        .toList();
+  }
+
+  Future<BannerEntity> createBanner({
+    required String type,
+    String? title,
+    String? imageUrl,
+    String? shopId,
+    String? discountCodeId,
+    int? displayOrder,
+  }) async {
+    final res = await apiClient.dio.post(
+      '/banners/admin',
+      data: {
+        'type': type,
+        if (title != null && title.trim().isNotEmpty) 'title': title.trim(),
+        if (imageUrl != null && imageUrl.trim().isNotEmpty)
+          'imageUrl': imageUrl.trim(),
+        if (shopId != null && shopId.trim().isNotEmpty) 'shopId': shopId.trim(),
+        if (discountCodeId != null && discountCodeId.trim().isNotEmpty)
+          'discountCodeId': discountCodeId.trim(),
+        if (displayOrder != null) 'displayOrder': displayOrder,
+      },
+    );
+    return BannerEntity.fromJson(Map<String, dynamic>.from(res.data as Map));
+  }
+
+  Future<BannerEntity> toggleBannerActive(String id) async {
+    final res = await apiClient.dio.patch('/banners/admin/$id/toggle');
+    return BannerEntity.fromJson(Map<String, dynamic>.from(res.data as Map));
+  }
+
+  Future<BannerEntity> updateBanner({
+    required String id,
+    String? title,
+    String? imageUrl,
+    String? shopId,
+    String? discountCodeId,
+  }) async {
+    final res = await apiClient.dio.patch(
+      '/banners/admin/$id',
+      data: {
+        if (title != null && title.trim().isNotEmpty) 'title': title.trim(),
+        if (imageUrl != null) 'imageUrl': imageUrl.trim(),
+        if (shopId != null) 'shopId': shopId,
+        if (discountCodeId != null) 'discountCodeId': discountCodeId,
+      },
+    );
+    return BannerEntity.fromJson(Map<String, dynamic>.from(res.data as Map));
+  }
+
+  Future<void> deleteBanner(String id) async {
+    await apiClient.dio.delete('/banners/admin/$id');
+  }
+
+  // ==================== REVIEW REPORTS ====================
+  Future<void> reportReview({
+    required String reviewId,
+    required String reason,
+  }) async {
+    await apiClient.dio.post(
+      '/reviews/$reviewId/report',
+      data: {'reason': reason},
+    );
+  }
+
+  Future<List<ReviewReportEntity>> getAdminReviewReports() async {
+    final res = await apiClient.dio.get('/admin/review-reports');
+    final list = res.data as List? ?? const [];
+    return list
+        .whereType<Map>()
+        .map((m) => ReviewReportEntity.fromJson(Map<String, dynamic>.from(m)))
+        .toList();
+  }
+
+  Future<void> markAdminReviewReportsSeen() async {
+    await apiClient.dio.patch('/admin/review-reports/mark-seen');
+  }
+
+  Future<void> deleteReviewByAdmin(String reviewId) async {
+    await apiClient.dio.delete('/admin/reviews/$reviewId');
+  }
+
+  Future<void> dismissReviewReport(String reportId) async {
+    await apiClient.dio.delete('/admin/review-reports/$reportId');
   }
 }

@@ -99,8 +99,7 @@ class _AccountPageState extends State<AccountPage> {
       UserRole.manager => 'Hồ sơ quán đã được duyệt',
       UserRole.admin =>
         'Tài khoản Admin chuyên trách phê duyệt & quản trị hệ thống',
-      UserRole.barber =>
-        'Tài khoản đang là Barber chính thức tại quán',
+      UserRole.barber => 'Tài khoản đang là Barber chính thức tại quán',
       UserRole.user => hasPendingShop
           ? 'Quán "${_ownedOrPendingShop!.name}" đang Chờ duyệt'
           : hasApprovedShop
@@ -117,9 +116,7 @@ class _AccountPageState extends State<AccountPage> {
               onNotificationTap: () async {
                 await context.push('/notifications');
                 if (context.mounted) {
-                  context
-                      .read<ShopDiscoveryCubit>()
-                      .loadAll(userId: user.id);
+                  context.read<ShopDiscoveryCubit>().loadAll(userId: user.id);
                   _checkOwnedOrPendingShop(user.id);
                 }
               },
@@ -360,7 +357,9 @@ class _AccountPageState extends State<AccountPage> {
                   ),
                 ),
               Icon(
-                disabled ? Icons.lock_outline_rounded : Icons.chevron_right_rounded,
+                disabled
+                    ? Icons.lock_outline_rounded
+                    : Icons.chevron_right_rounded,
                 color: cs.onSurfaceVariant,
                 size: disabled ? 19 : 24,
               ),

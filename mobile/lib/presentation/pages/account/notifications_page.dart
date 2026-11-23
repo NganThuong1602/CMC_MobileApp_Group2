@@ -41,6 +41,15 @@ class _NotificationsPageState extends State<NotificationsPage> {
     }
   }
 
+  Future<void> _markAllAsRead() async {
+    final user = context.read<AuthCubit>().state.user;
+    if (user == null) return;
+    setState(() {
+      _items = _items.map((n) => n.copyWith(isRead: true)).toList();
+    });
+    await sl<SocialRepository>().markAllNotificationsRead(user.id);
+  }
+
   bool _isBarberInvitation(AppNotificationEntity n) {
     final titleLower = n.title.toLowerCase();
     return n.type == NotificationType.barberInvitation ||
@@ -113,6 +122,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
     final tt = context.appTextStyles;
     final reasonFromMeta =
         (notif.payload?['rejectionReason'] ?? '').toString().trim();
+    final isShopDeleted = notif.payload?['shopDeleted'] == true;
 
     await showDialog<void>(
       context: context,
@@ -123,7 +133,9 @@ class _NotificationsPageState extends State<NotificationsPage> {
             const SizedBox(width: 8),
             Expanded(
               child: Text(
-                'Chi tiết từ chối mở quán',
+                isShopDeleted
+                    ? 'Chi tiết quán đã bị xoá'
+                    : 'Chi tiết từ chối mở quán',
                 style: tt.dialogTitle,
               ),
             ),
@@ -152,7 +164,9 @@ class _NotificationsPageState extends State<NotificationsPage> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Nội dung & Lý do từ chối từ Admin:',
+                    isShopDeleted
+                        ? 'Ghi chú từ Admin:'
+                        : 'Nội dung & Lý do từ chối từ Admin:',
                     style: tt.bodySmallDanger,
                   ),
                   const SizedBox(height: 6),
@@ -197,6 +211,18 @@ class _NotificationsPageState extends State<NotificationsPage> {
           },
         ),
         title: const Text('Thông báo'),
+        actions: [
+          if (_items.any((item) => !item.isRead))
+            TextButton.icon(
+              onPressed: _markAllAsRead,
+              icon: const Icon(Icons.done_all_rounded, size: 18),
+              label: const Text('Đọc tất cả'),
+              style: TextButton.styleFrom(
+                foregroundColor: cs.primary,
+                visualDensity: VisualDensity.compact,
+              ),
+            ),
+        ],
       ),
       body: _loading
           ? const Center(
@@ -234,10 +260,44 @@ class _NotificationsPageState extends State<NotificationsPage> {
                         await sl<SocialRepository>().markNotificationRead(n.id);
                         if (!context.mounted) return;
 
+                        if (n.type == NotificationType.postLike ||
+                            n.type == NotificationType.postComment) {
+                          final postId =
+                              (n.payload?['postId'] ?? '').toString().trim();
+                          final postAuthorId =
+                              (n.payload?['postAuthorId'] ?? '')
+                                  .toString()
+                                  .trim();
+                          if (postId.isNotEmpty && postAuthorId.isNotEmpty) {
+                            context.go(
+                              '/profile-social?userId=${Uri.encodeComponent(postAuthorId)}&postId=${Uri.encodeComponent(postId)}',
+                            );
+                            return;
+                          }
+                        }
+
                         // Nếu là thông báo mời làm Barber -> mở sang trang chi tiết lời mời để Xác nhận / Từ chối
                         if (isInvite) {
                           await _openBarberInviteDetailPage(n);
                           return;
+                        }
+
+                        if (currentUser?.role == UserRole.barber &&
+                            n.type == NotificationType.bookingCreated) {
+                          final bookingId =
+                              (n.payload?['bookingId'] ?? '').toString().trim();
+                          final bookingDate = DateTime.tryParse(
+                            (n.payload?['bookingDate'] ?? '').toString(),
+                          );
+                          if (bookingId.isNotEmpty && bookingDate != null) {
+                            final date =
+                                '${bookingDate.year.toString().padLeft(4, '0')}-${bookingDate.month.toString().padLeft(2, '0')}-${bookingDate.day.toString().padLeft(2, '0')}';
+                            final ts = DateTime.now().millisecondsSinceEpoch;
+                            context.go(
+                              '/?tab=2&scheduleDate=$date&bookingId=${Uri.encodeComponent(bookingId)}&ts=$ts',
+                            );
+                            return;
+                          }
                         }
 
                         final roomId =

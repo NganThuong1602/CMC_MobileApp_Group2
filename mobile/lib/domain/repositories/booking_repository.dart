@@ -41,6 +41,12 @@ abstract class BookingRepository {
     required String customerId,
   });
 
+  Future<Result<BookingEntity>> rateBarber({
+    required String bookingId,
+    required String customerId,
+    required int rating,
+  });
+
   Future<Result<BookingEntity>> confirmBookingPaidByBarber({
     required String bookingId,
     required String barberUserId,

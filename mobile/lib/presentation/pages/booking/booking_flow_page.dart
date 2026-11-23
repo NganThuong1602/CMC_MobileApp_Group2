@@ -255,10 +255,22 @@ class _BookingFlowView extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: tt.bodySmallStrong,
                   ),
-                  Text(
-                    '⭐ ${barber.rating.toStringAsFixed(1)}',
-                    style: tt.captionMuted,
-                  ),
+                  if (barber.hasRating)
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.star_rounded,
+                          size: 14,
+                          color: context.appColors.starRating,
+                        ),
+                        const SizedBox(width: 3),
+                        Text(
+                          barber.rating.toStringAsFixed(1),
+                          style: tt.captionMuted,
+                        ),
+                      ],
+                    ),
                 ],
               ),
             ),
@@ -275,8 +287,7 @@ class _BookingFlowView extends StatelessWidget {
 
     return Column(
       children: state.services.map((service) {
-        final checked =
-            state.selectedServices.any((s) => s.id == service.id);
+        final checked = state.selectedServices.any((s) => s.id == service.id);
         final discountedPrice =
             state.shop?.discountedPriceOf(service.price) ?? service.price;
         final hasDiscount = discountPct > 0 && discountedPrice < service.price;
@@ -379,8 +390,7 @@ class _BookingFlowView extends StatelessWidget {
               d.month == state.selectedDate.month &&
               d.day == state.selectedDate.day;
           return GestureDetector(
-            onTap: () =>
-                context.read<BookingBloc>().add(BookingDateChanged(d)),
+            onTap: () => context.read<BookingBloc>().add(BookingDateChanged(d)),
             child: Container(
               width: 64,
               decoration: BoxDecoration(
@@ -537,9 +547,8 @@ class _BookingFlowView extends StatelessWidget {
                         ? Icons.wb_sunny_outlined
                         : Icons.wb_twilight_rounded,
                     size: 18,
-                    color: !option.isAvailable
-                        ? cs.onSurfaceVariant
-                        : cs.primary,
+                    color:
+                        !option.isAvailable ? cs.onSurfaceVariant : cs.primary,
                   ),
                   const SizedBox(width: 6),
                   Expanded(

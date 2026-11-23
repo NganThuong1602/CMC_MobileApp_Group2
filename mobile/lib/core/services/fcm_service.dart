@@ -164,9 +164,9 @@ class FcmService {
         );
         _authorizationStatus = requested.authorizationStatus;
       }
-      if (!isPermissionGranted) {
+      if (kIsWeb && !isPermissionGranted) {
         debugPrint(
-          'FCM sync skipped: notification permission is ${_authorizationStatus?.name}',
+          'FCM sync skipped (web): notification permission is ${_authorizationStatus?.name}',
         );
         return;
       }

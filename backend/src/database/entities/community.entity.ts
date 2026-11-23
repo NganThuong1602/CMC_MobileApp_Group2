@@ -161,3 +161,32 @@ export class ShopReportEntity {
   createdAt!: Date;
 }
 
+@Entity('review_reports')
+export class ReviewReportEntity {
+  @PrimaryGeneratedColumn('uuid')
+  id!: string;
+
+  @Column({ name: 'review_id' })
+  reviewId!: string;
+
+  @ManyToOne(() => ReviewEntity, { onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'review_id' })
+  review!: ReviewEntity;
+
+  @Column({ name: 'reporter_id' })
+  reporterId!: string;
+
+  @ManyToOne(() => UserEntity, { onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'reporter_id' })
+  reporter!: UserEntity;
+
+  @Column({ type: 'text' })
+  reason!: string;
+
+  @Column({ name: 'is_seen_by_admin', type: 'boolean', default: false })
+  isSeenByAdmin!: boolean;
+
+  @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
+  createdAt!: Date;
+}
+
