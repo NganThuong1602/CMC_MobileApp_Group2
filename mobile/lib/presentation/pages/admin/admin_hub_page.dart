@@ -2152,29 +2152,38 @@ class _AdminShopReportsScreenState extends State<_AdminShopReportsScreen> {
                                         children: [
                                           Row(
                                             children: [
-                                              Text(
-                                                r.reviewCustomerName.isNotEmpty
-                                                    ? r.reviewCustomerName
-                                                    : 'Khách hàng',
-                                                style: tt.bodyStrong,
+                                              Expanded(
+                                                child: Text(
+                                                  r.reviewCustomerName.isNotEmpty
+                                                      ? r.reviewCustomerName
+                                                      : 'Kh\u00e1ch h\u00e0ng',
+                                                  style: tt.bodyStrong,
+                                                  maxLines: 1,
+                                                  overflow: TextOverflow.ellipsis,
+                                                ),
                                               ),
                                               const SizedBox(width: 8),
                                               Row(
+                                                mainAxisSize: MainAxisSize.min,
                                                 children: List.generate(
                                                   r.reviewRating,
                                                   (_) => Icon(
                                                       Icons.star_rounded,
                                                       size: 14,
-                                                      color:
-                                                          appColors.starRating),
+                                                      color: appColors.starRating),
                                                 ),
                                               ),
-                                              const Spacer(),
-                                              if (r.shopName.isNotEmpty)
-                                                Text(r.shopName,
-                                                    style: tt.bodySmallPrimary),
                                             ],
                                           ),
+                                          if (r.shopName.isNotEmpty) ...[
+                                            const SizedBox(height: 2),
+                                            Text(
+                                              r.shopName,
+                                              style: tt.bodySmallPrimary,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ],
                                           const SizedBox(height: 6),
                                           Text(
                                             r.reviewComment.isNotEmpty
@@ -2322,6 +2331,14 @@ class _AdminBannersScreenState extends State<_AdminBannersScreen> {
           (d) => d.isActiveAt(now) || d.id == existing?.discountCodeId,
         )
         .toList();
+    final bannerShops = widget.activeShops
+        .where(
+          (shop) =>
+              shop.subscriptionPlan != null &&
+              (shop.subscriptionExpiresAt == null ||
+                  shop.subscriptionExpiresAt!.isAfter(now)),
+        )
+        .toList();
 
     if (!mounted) return;
 
@@ -2338,11 +2355,10 @@ class _AdminBannersScreenState extends State<_AdminBannersScreen> {
       ),
       builder: (sheetCtx) {
         BannerType selectedType = existing?.type ?? BannerType.shop;
-        ShopEntity? selectedShop = widget.activeShops
+        ShopEntity? selectedShop = bannerShops
             .where((s) => s.id == existing?.shopId)
             .firstOrNull;
-        selectedShop ??=
-            widget.activeShops.isNotEmpty ? widget.activeShops.first : null;
+        selectedShop ??= bannerShops.isNotEmpty ? bannerShops.first : null;
         DiscountCodeEntity? selectedDiscount = discountOptions
             .where((d) => d.id == existing?.discountCodeId)
             .firstOrNull;
@@ -2520,7 +2536,7 @@ class _AdminBannersScreenState extends State<_AdminBannersScreen> {
                       Text('Chọn quán hiển thị trên banner:',
                           style: tt.captionMuted),
                       const SizedBox(height: 6),
-                      if (widget.activeShops.isEmpty)
+                      if (bannerShops.isEmpty)
                         Text('Hệ thống hiện chưa có quán nào đang hoạt động.',
                             style: tt.bodySmallDanger)
                       else
@@ -2533,7 +2549,7 @@ class _AdminBannersScreenState extends State<_AdminBannersScreen> {
                             contentPadding: const EdgeInsets.symmetric(
                                 horizontal: 14, vertical: 12),
                           ),
-                          items: widget.activeShops.map((s) {
+                          items: bannerShops.map((s) {
                             return DropdownMenuItem(
                               value: s,
                               child: Text('${s.name} (${s.address})',
@@ -2659,13 +2675,6 @@ class _AdminBannersScreenState extends State<_AdminBannersScreen> {
     return Scaffold(
       appBar: AppBar(
         title: Text('Quản lý Banner (${_banners.length})'),
-        actions: [
-          IconButton(
-            tooltip: 'Thêm banner mới',
-            icon: const Icon(Icons.add_photo_alternate_rounded),
-            onPressed: () => _openBannerEditor(),
-          ),
-        ],
       ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => _openBannerEditor(),

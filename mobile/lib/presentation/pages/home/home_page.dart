@@ -713,6 +713,7 @@ class _BannerPopupDialogState extends State<_BannerPopupDialog> {
                                     ),
                                   ),
                                 ),
+                                if (b.type == BannerType.shop)
                                 Positioned(
                                   top: 16,
                                   left: 16,
@@ -725,11 +726,9 @@ class _BannerPopupDialogState extends State<_BannerPopupDialog> {
                                           : Colors.black87,
                                       borderRadius: BorderRadius.circular(20),
                                     ),
-                                    child: Text(
-                                      b.type == BannerType.shop
-                                          ? 'QUÁN ĐỀ XUẤT'
-                                          : 'QUẢNG CÁO',
-                                      style: const TextStyle(
+                                    child: const Text(
+                                      'QU\u00c1N \u0110\u1ec0 XU\u1ea4T',
+                                      style: TextStyle(
                                         color: Colors.white,
                                         fontSize: 11,
                                         fontWeight: FontWeight.bold,
