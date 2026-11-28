@@ -266,25 +266,6 @@ class _MapPageState extends State<MapPage> {
                                   color: cs.primary,
                                   onTap: _recenterToRealGps,
                                 ),
-                                const SizedBox(height: 8),
-                                _floatingCircleAction(
-                                  context: context,
-                                  icon: Icons.layers_outlined,
-                                  color: cs.onSurfaceVariant,
-                                  onTap: () {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      SnackBar(
-                                        content: Text(
-                                          state.showUserLocationDot
-                                              ? state.gpsAccuracyMeters > 0
-                                                  ? 'Vị trí GPS hiện tại (sai số ±${state.gpsAccuracyMeters.round()}m)'
-                                                  : 'Bản đồ OpenStreetMap — đang hiển thị vị trí GPS của bạn'
-                                              : 'Bản đồ OpenStreetMap — định vị đang tắt',
-                                        ),
-                                      ),
-                                    );
-                                  },
-                                ),
                               ],
                             ),
                           ],
