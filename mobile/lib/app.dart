@@ -311,6 +311,16 @@ class _BarberSmartAppState extends State<BarberSmartApp> {
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
+      final currentPath =
+          _router.routeInformationProvider.value.uri.pathSegments;
+      if ((type ?? '').trim().toUpperCase() == 'CHAT_MESSAGE' &&
+          roomId != null &&
+          roomId.isNotEmpty &&
+          currentPath.length == 2 &&
+          currentPath[0] == 'chat' &&
+          currentPath[1] == roomId) {
+        return;
+      }
       _dismissTopBanner();
 
       final navState = _router.routerDelegate.navigatorKey.currentState;

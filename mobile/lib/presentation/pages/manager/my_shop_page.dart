@@ -986,13 +986,6 @@ class _ManageShopServicesScreenState extends State<_ManageShopServicesScreen> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Quản lý dịch vụ'),
-        actions: [
-          TextButton.icon(
-            onPressed: () => _showUpsertServiceDialog(),
-            icon: const Icon(Icons.add),
-            label: const Text('Thêm dịch vụ'),
-          ),
-        ],
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())

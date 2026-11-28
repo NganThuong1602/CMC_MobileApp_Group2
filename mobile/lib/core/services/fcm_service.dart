@@ -91,9 +91,9 @@ class FcmService {
 
       if (!kIsWeb) {
         await messaging.setForegroundNotificationPresentationOptions(
-          alert: true,
+          alert: false,
           badge: true,
-          sound: true,
+          sound: false,
         );
       }
 

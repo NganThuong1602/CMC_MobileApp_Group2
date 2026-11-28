@@ -124,7 +124,6 @@ class _MyBookingsPageState extends State<MyBookingsPage> {
   @override
   Widget build(BuildContext context) {
     final cs = context.colorScheme;
-    final tt = context.appTextStyles;
 
     return Scaffold(
       appBar: AppBar(
@@ -140,20 +139,6 @@ class _MyBookingsPageState extends State<MyBookingsPage> {
           },
         ),
         title: const Text('Lịch đã đặt'),
-        actions: [
-          TextButton.icon(
-            onPressed: () => context.go('/'),
-            icon: Icon(
-              Icons.home_outlined,
-              size: 18,
-              color: cs.primary,
-            ),
-            label: Text(
-              'Trang chủ',
-              style: tt.bodySmallPrimary,
-            ),
-          ),
-        ],
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
