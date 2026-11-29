@@ -174,6 +174,18 @@ export class NotificationsService {
       }),
     );
 
+    return this.pushSavedNotification(saved);
+  }
+
+  async pushSavedNotification(saved: NotificationEntity) {
+    const resolvedType = saved.type;
+    const params = {
+      recipientId: saved.recipientId,
+      title: saved.title,
+      body: saved.body,
+      metadata: saved.metadata,
+    };
+
     if (this.realtimeEmitter) {
       try {
         this.realtimeEmitter(params.recipientId, {

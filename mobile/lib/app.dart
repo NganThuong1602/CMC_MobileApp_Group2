@@ -156,7 +156,7 @@ class _BarberSmartAppState extends State<BarberSmartApp> {
       return;
     }
 
-    if (typeUpper == 'BOOKING_CREATED' &&
+    if ((typeUpper == 'BOOKING' || typeUpper == 'BOOKING_CREATED') &&
         _authCubit.state.user?.role == UserRole.barber) {
       final bookingId = (message.data['bookingId'] ?? '').toString().trim();
       final bookingDate = (message.data['bookingDate'] ?? '').toString().trim();
@@ -286,7 +286,7 @@ class _BarberSmartAppState extends State<BarberSmartApp> {
       return;
     }
 
-    if (typeUpper == 'BOOKING_CREATED' &&
+    if ((typeUpper == 'BOOKING' || typeUpper == 'BOOKING_CREATED') &&
         _authCubit.state.user?.role == UserRole.barber &&
         (bookingId ?? '').isNotEmpty &&
         DateTime.tryParse(bookingDate ?? '') != null) {

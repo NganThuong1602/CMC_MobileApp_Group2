@@ -12,11 +12,11 @@ import '../../blocs/booking/booking_bloc.dart';
 /// Luồng Đặt lịch Core Logic Complex:
 /// 1. Chọn Barber -> Chọn nhiều Dịch vụ -> Tự cộng dồn Tổng thời gian & Tổng giá.
 /// 2. Thanh ngang chọn ngày + 2 hàng ngang liên tục:
-///    - Ca sáng (openTime - 11:30)
-///    - Ca chiều (14:00 - closeTime)
-/// 3. Chặn tràn giờ (Disable ngay nếu `start + totalDuration` lấn qua 11:30 hoặc closeTime)
-///    & chuyển xám các mốc giờ đã có khách đặt.
+///    - Ca sáng (openTime - 12:00)
+///    - Ca chiều (13:30 - closeTime)
+/// 3. Xếp lịch sau thời điểm đặt ít nhất 30 phút, khóa các ca không đủ thời gian.
 /// 4. Thanh toán trực tiếp tại quán sau khi cắt xong.
+/// luồng bookflow này sẽ được sử dụng trong 2 trường hợp:
 class BookingFlowPage extends StatelessWidget {
   final String shopId;
   final String? preselectedBarberId;
@@ -108,7 +108,7 @@ class _BookingFlowView extends StatelessWidget {
                     const SizedBox(height: 20),
                     _buildSectionTitle(
                       context,
-                      '2. Chọn Dịch vụ (Tự động cộng thời lượng)',
+                      '2. Chọn Dịch vụ',
                     ),
                     const SizedBox(height: 10),
                     _buildServiceMultiSelector(context, state),
@@ -174,6 +174,7 @@ class _BookingFlowView extends StatelessWidget {
                   ),
                   ElevatedButton(
                     onPressed: (state.isLoading ||
+                            state.isScheduleLoading ||
                             user == null ||
                             (state.selectedShift == null &&
                                 state.selectedSlot == null) ||
@@ -520,21 +521,11 @@ class _BookingFlowView extends StatelessWidget {
       ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: () {
-          if (!option.isAvailable) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                duration: const Duration(seconds: 2),
-                content: Text(
-                  option.unavailableReason ??
-                      'Ca này đã hết chỗ, vui lòng chọn ca khác.',
-                ),
-              ),
-            );
-            return;
-          }
-          context.read<BookingBloc>().add(BookingShiftSelected(option));
-        },
+        onTap: !option.isAvailable || state.isScheduleLoading
+            ? null
+            : () {
+                context.read<BookingBloc>().add(BookingShiftSelected(option));
+              },
         child: Padding(
           padding: const EdgeInsets.all(12),
           child: Column(
@@ -591,12 +582,12 @@ class _BookingFlowView extends StatelessWidget {
                     vertical: 4,
                   ),
                   decoration: BoxDecoration(
-                    color: cs.errorContainer,
+                    color: cs.surfaceContainerHighest,
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: Text(
-                    'Hết chỗ trong ca',
-                    style: tt.badgeDanger,
+                    option.unavailableReason ?? 'Ca không còn nhận lịch',
+                    style: tt.captionMuted,
                   ),
                 ),
             ],

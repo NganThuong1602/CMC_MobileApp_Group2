@@ -49,6 +49,7 @@ class AppConstants {
 
   // Cấu hình Nghiệp vụ Đặt lịch theo Ca sáng / Ca chiều
   static const int bookingGapMinutes = 5; // Mỗi khách cách nhau 5 phút
+  static const int bookingLeadMinutes = 30;
   static const int morningShiftEndMinutes = 12 * 60; // 12:00 (720p)
   static const int afternoonShiftStartMinutes = 13 * 60 + 30; // 13:30 (810p)
   static const int slotIntervalMinutes = 15;

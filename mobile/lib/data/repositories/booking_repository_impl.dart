@@ -238,6 +238,7 @@ class BookingRepositoryImpl implements BookingRepository {
     );
     final openMins = AppFormatters.hhMmToMinutesFromMidnight(shop.openTime);
     final closeMins = AppFormatters.hhMmToMinutesFromMidnight(shop.closeTime);
+    final now = DateTime.now();
     var resolvedStart = startMinutes;
     final barberBookings =
         db.bookings.where((b) => b.barberId == barberId).toList();
@@ -261,6 +262,8 @@ class BookingRepositoryImpl implements BookingRepository {
         shiftEnd: shiftEnd,
         durationMinutes: summary.totalDurationMinutes,
         dayBookings: dayBookings,
+        date: date,
+        now: now,
       );
       if (!option.isAvailable) {
         return Result.failure(
@@ -285,7 +288,7 @@ class BookingRepositoryImpl implements BookingRepository {
       shopCloseMinutes: closeMins,
       existingBookings: barberBookings,
       activeLocks: barberLocks,
-      now: DateTime.now(),
+      now: now,
       ignoreUserId: customerId,
     );
 
@@ -433,6 +436,28 @@ class BookingRepositoryImpl implements BookingRepository {
     }
     final cancelled = current.copyWith(status: BookingStatus.cancelled);
     db.bookings[idx] = cancelled;
+    final barber = db.barbers.where((b) => b.id == current.barberId).firstOrNull;
+    if (barber != null) {
+      db.notifications.insert(
+        0,
+        AppNotificationEntity(
+          id: 'notif_cancel_${DateTime.now().microsecondsSinceEpoch}',
+          userId: barber.userId,
+          title: 'Khách đã hủy lịch (${current.timeRangeLabel})',
+          body:
+              '${current.customerName} đã hủy lịch ngày ${AppFormatters.formatDateDdMmYyyy(current.date)} tại ${current.shopName}.',
+          type: NotificationType.bookingCreated,
+          targetShopId: current.shopId,
+          targetBarberId: current.barberId,
+          payload: {
+            'bookingId': current.id,
+            'bookingDate': _formatDateYyyyMmDd(current.date),
+            'bookingStatus': 'CANCELLED',
+          },
+          createdAt: DateTime.now(),
+        ),
+      );
+    }
     return Result.success(cancelled);
   }
 

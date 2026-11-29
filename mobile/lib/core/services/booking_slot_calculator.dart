@@ -21,16 +21,27 @@ class BookingCalculationSummary extends Equatable {
   List<Object?> get props => [totalPrice, totalDurationMinutes, serviceCount];
 }
 
-/// Core Booking Engine chuẩn theo đặc tả Fullstack & Clarification A2:
-/// - Bước nhảy 15 phút (08:30, 08:45, 09:00...).
-/// - 2 hàng ngang liên tục:
-///   + Ca sáng: từ giờ mở cửa quán -> 11:30 (nghỉ trưa 11:30 - 14:00).
-///   + Ca chiều: từ 14:00 -> giờ đóng cửa quán.
-/// - Logic Chặn tràn giờ: Nếu [start + totalDuration] vượt quá 11:30 (ca sáng)
-///   hoặc vượt quá giờ đóng cửa (ca chiều), mốc đó bị Disable (Khoá) ngay từ đầu!
-/// - Mốc giờ đã có khách đặt hoặc bị chồng lấn chuyển màu xám.
+/// Xếp lịch theo ca, cách lịch trước 5 phút và cách thời điểm đặt ít nhất 30 phút.
+/// Ca không còn đủ thời lượng dịch vụ sẽ bị khóa.
 class BookingSlotCalculator {
   const BookingSlotCalculator();
+
+  int earliestBookableStartMinutes({
+    required DateTime date,
+    required DateTime now,
+  }) {
+    final vietnamNow = now.toUtc().add(const Duration(hours: 7));
+    final today = DateTime.utc(
+      vietnamNow.year, vietnamNow.month, vietnamNow.day,
+    );
+    final bookingDay = DateTime.utc(date.year, date.month, date.day);
+    if (bookingDay.isBefore(today)) return 24 * 60;
+    if (bookingDay.isAfter(today)) return 0;
+    return (vietnamNow.difference(today).inMilliseconds /
+                Duration.millisecondsPerMinute +
+            AppConstants.bookingLeadMinutes)
+        .ceil();
+  }
 
   BookingCalculationSummary calculateServicesSummary(
     List<ServiceEntity> selectedServices, {
@@ -74,6 +85,9 @@ class BookingSlotCalculator {
     required DateTime now,
     String? ignoreUserId,
   }) {
+    if (startMinutes < earliestBookableStartMinutes(date: date, now: now)) {
+      return true;
+    }
     final inMorningShift = startMinutes >= shopOpenMinutes &&
         endMinutes <= AppConstants.morningShiftEndMinutes;
     final inAfternoonShift = startMinutes >= AppConstants.afternoonShiftStartMinutes &&
@@ -105,6 +119,8 @@ class BookingSlotCalculator {
     required int shiftEnd,
     required int durationMinutes,
     required List<BookingEntity> dayBookings,
+    required DateTime date,
+    required DateTime now,
   }) {
     final shiftBookings = dayBookings.where((b) {
       if (b.shift != null) return b.shift == shift;
@@ -119,11 +135,13 @@ class BookingSlotCalculator {
             .map((b) => b.endMinutes)
             .reduce((a, b) => a > b ? a : b);
 
-    final startMinutes = maxEnd == null
+    final queuedStart = maxEnd == null
         ? shiftStart
         : (shiftStart > maxEnd + AppConstants.bookingGapMinutes
             ? shiftStart
             : maxEnd + AppConstants.bookingGapMinutes);
+    final earliestStart = earliestBookableStartMinutes(date: date, now: now);
+    final startMinutes = queuedStart > earliestStart ? queuedStart : earliestStart;
     final endMinutes = startMinutes + durationMinutes;
     final isAvailable =
         shiftStart < shiftEnd && durationMinutes > 0 && endMinutes <= shiftEnd;
@@ -142,9 +160,11 @@ class BookingSlotCalculator {
       assignedRangeLabel: isAvailable ? '$startStr - $endStr' : null,
       bookedCount: shiftBookings.length,
       isAvailable: isAvailable,
-      unavailableReason: isAvailable
-          ? null
-          : 'Ca này đã đầy lịch hoặc không còn đủ $durationMinutes phút trước ${AppFormatters.minutesFromMidnightToHhMm(shiftEnd)}',
+      unavailableReason: earliestStart >= shiftEnd
+          ? 'Ca đã qua giờ nhận lịch'
+          : isAvailable
+              ? null
+              : 'Ca này đã đầy lịch hoặc không còn đủ $durationMinutes phút trước ${AppFormatters.minutesFromMidnightToHhMm(shiftEnd)}',
     );
   }
 
@@ -180,6 +200,8 @@ class BookingSlotCalculator {
       shiftEnd: AppConstants.morningShiftEndMinutes,
       durationMinutes: effectiveDuration,
       dayBookings: validBookings,
+      date: date,
+      now: now,
     );
 
     final afternoonShift = computeShiftOption(
@@ -188,6 +210,8 @@ class BookingSlotCalculator {
       shiftEnd: afternoonEnd,
       durationMinutes: effectiveDuration,
       dayBookings: validBookings,
+      date: date,
+      now: now,
     );
 
     return DaySlotSchedule(

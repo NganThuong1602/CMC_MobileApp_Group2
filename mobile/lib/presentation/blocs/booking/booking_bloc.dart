@@ -88,6 +88,10 @@ class BookingSubmitted extends BookingEvent {
   List<Object?> get props => [customerId];
 }
 
+class BookingScheduleRefreshed extends BookingEvent {
+  const BookingScheduleRefreshed();
+}
+
 class BookingState extends Equatable {
   final ShopEntity? shop;
   final List<BarberEntity> barbers;
@@ -103,6 +107,7 @@ class BookingState extends Equatable {
   final TimeSlotEntity? selectedSlot;
   final PaymentMethod paymentMethod;
   final bool isLoading;
+  final bool isScheduleLoading;
   final String? errorMessage;
   final CreatedBookingBundle? createdBundle;
   final String? currentUserId;
@@ -122,6 +127,7 @@ class BookingState extends Equatable {
     this.selectedSlot,
     this.paymentMethod = PaymentMethod.atShop,
     this.isLoading = false,
+    this.isScheduleLoading = false,
     this.errorMessage,
     this.createdBundle,
     this.currentUserId,
@@ -150,6 +156,7 @@ class BookingState extends Equatable {
     bool clearSelectedSlot = false,
     PaymentMethod? paymentMethod,
     bool? isLoading,
+    bool? isScheduleLoading,
     String? errorMessage,
     CreatedBookingBundle? createdBundle,
     String? currentUserId,
@@ -171,6 +178,7 @@ class BookingState extends Equatable {
           clearSelectedSlot ? null : (selectedSlot ?? this.selectedSlot),
       paymentMethod: paymentMethod ?? this.paymentMethod,
       isLoading: isLoading ?? this.isLoading,
+      isScheduleLoading: isScheduleLoading ?? this.isScheduleLoading,
       errorMessage: errorMessage,
       createdBundle: createdBundle ?? this.createdBundle,
       currentUserId: currentUserId ?? this.currentUserId,
@@ -193,6 +201,7 @@ class BookingState extends Equatable {
         selectedSlot,
         paymentMethod,
         isLoading,
+        isScheduleLoading,
         errorMessage,
         createdBundle,
       ];
@@ -203,6 +212,8 @@ class BookingBloc extends Bloc<BookingEvent, BookingState> {
   final BookingRepository bookingRepository;
   final BookingSlotCalculator calculator;
   final AnalyticsService? analyticsService;
+  Timer? _scheduleTimer;
+  int _scheduleRequest = 0;
 
   BookingBloc({
     required this.shopRepository,
@@ -218,6 +229,23 @@ class BookingBloc extends Bloc<BookingEvent, BookingState> {
     on<BookingSlotSelected>(_onSlotSelected);
     on<BookingPaymentMethodChanged>(_onPaymentMethodChanged);
     on<BookingSubmitted>(_onSubmitted);
+    on<BookingScheduleRefreshed>((event, emit) async {
+      if (state.isLoading ||
+          state.isScheduleLoading ||
+          state.createdBundle != null) {
+        return;
+      }
+      await _refreshSchedule(emit, preserveSelection: true);
+    });
+    _scheduleTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      add(const BookingScheduleRefreshed());
+    });
+  }
+
+  @override
+  Future<void> close() {
+    _scheduleTimer?.cancel();
+    return super.close();
   }
 
   Future<void> _onInitialized(
@@ -292,22 +320,45 @@ class BookingBloc extends Bloc<BookingEvent, BookingState> {
     );
   }
 
-  Future<void> _refreshSchedule(Emitter<BookingState> emit) async {
+  Future<void> _refreshSchedule(
+    Emitter<BookingState> emit, {
+    bool preserveSelection = false,
+  }) async {
     if (state.shop == null || state.selectedBarber == null) return;
+    final request = ++_scheduleRequest;
+    final snapshot = state;
+    emit(state.copyWith(isScheduleLoading: true));
     final res = await bookingRepository.getDaySlotSchedule(
-      shopId: state.shop!.id,
-      barberId: state.selectedBarber!.id,
-      date: state.selectedDate,
-      totalDurationMinutes: state.totalDurationMinutes,
-      currentUserId: state.currentUserId,
+      shopId: snapshot.shop!.id,
+      barberId: snapshot.selectedBarber!.id,
+      date: snapshot.selectedDate,
+      totalDurationMinutes: snapshot.totalDurationMinutes,
+      currentUserId: snapshot.currentUserId,
     );
+    if (emit.isDone || request != _scheduleRequest) return;
     if (res.isSuccess) {
+      final selectedShift = preserveSelection ? state.selectedShift?.shift : null;
+      final updatedShift = selectedShift == null
+          ? null
+          : selectedShift == BookingShift.morning
+              ? res.data?.morningShift
+              : res.data?.afternoonShift;
+      final refreshedState = state.copyWith(
+        daySchedule: res.data,
+        clearSelectedSlot: true,
+        isScheduleLoading: false,
+      );
       emit(
-        state.copyWith(
-          daySchedule: res.data,
-          clearSelectedSlot: true,
+        refreshedState.copyWith(
+          selectedShift: updatedShift?.isAvailable == true ? updatedShift : null,
         ),
       );
+    } else {
+      emit(state.copyWith(
+        isScheduleLoading: false,
+        clearSelectedSlot: true,
+        errorMessage: res.failure!.message,
+      ));
     }
   }
 
@@ -360,8 +411,12 @@ class BookingBloc extends Bloc<BookingEvent, BookingState> {
     BookingShiftSelected event,
     Emitter<BookingState> emit,
   ) {
-    if (!event.shiftOption.isAvailable) return;
-    emit(state.copyWith(selectedShift: event.shiftOption));
+    if (state.isScheduleLoading || state.isLoading) return;
+    final option = event.shiftOption.shift == BookingShift.morning
+        ? state.daySchedule?.morningShift
+        : state.daySchedule?.afternoonShift;
+    if (option == null || !option.isAvailable) return;
+    emit(state.copyWith(selectedShift: option));
   }
 
   void _onSlotSelected(
@@ -383,6 +438,7 @@ class BookingBloc extends Bloc<BookingEvent, BookingState> {
     BookingSubmitted event,
     Emitter<BookingState> emit,
   ) async {
+    if (state.isLoading || state.isScheduleLoading) return;
     final selectedShift = state.selectedShift;
     final selectedSlot = state.selectedSlot;
     if (state.shop == null ||
@@ -410,6 +466,9 @@ class BookingBloc extends Bloc<BookingEvent, BookingState> {
       paymentMethod: state.paymentMethod,
     );
 
+    if (res.isFailure) {
+      await _refreshSchedule(emit, preserveSelection: true);
+    }
     res.fold(
       onFailure: (f) => emit(
         state.copyWith(isLoading: false, errorMessage: f.message),

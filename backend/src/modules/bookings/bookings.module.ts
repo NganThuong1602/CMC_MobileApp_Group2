@@ -23,6 +23,7 @@ import {
   BookingShift,
   BookingStatus,
   DiscountCodeEntity,
+  NotificationEntity,
   NotificationType,
   PaymentMethod,
   ServiceEntity,
@@ -34,6 +35,7 @@ import { NotificationsService } from '../notifications/notifications.module';
 @Injectable()
 export class BookingsService {
   private static readonly GAP_MINUTES = 5;
+  private static readonly LEAD_MINUTES = 30;
   private static readonly MORNING_END = 12 * 60; // 12:00 (720p)
   private static readonly AFTERNOON_START = 13 * 60 + 30; // 13:30 (810p)
 
@@ -66,6 +68,32 @@ export class BookingsService {
     return `${h}:${m}`;
   }
 
+  private earliestBookableStart(date: string, now = new Date()): number {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      throw new BadRequestException('Ngày đặt lịch không hợp lệ');
+    }
+    const parsedDate = new Date(`${date}T00:00:00Z`);
+    if (
+      Number.isNaN(parsedDate.getTime()) ||
+      parsedDate.toISOString().slice(0, 10) !== date
+    ) {
+      throw new BadRequestException('Ngày đặt lịch không hợp lệ');
+    }
+    const vietnamNow = new Date(now.getTime() + 7 * 60 * 60 * 1000);
+    const today = vietnamNow.toISOString().slice(0, 10);
+    if (date < today) return 24 * 60;
+    if (date > today) return 0;
+
+    const midnight = Date.UTC(
+      vietnamNow.getUTCFullYear(),
+      vietnamNow.getUTCMonth(),
+      vietnamNow.getUTCDate(),
+    );
+    return Math.ceil(
+      (vietnamNow.getTime() - midnight) / 60000 + BookingsService.LEAD_MINUTES,
+    );
+  }
+
   private async getActiveCooperationDiscount(shop: ShopEntity): Promise<number> {
     if (!shop.isCooperation || !shop.isActive) return 0;
     const now = new Date();
@@ -87,8 +115,16 @@ export class BookingsService {
     shiftEnd: number;
     durationMinutes: number;
     activeBookings: BookingEntity[];
+    earliestStart: number;
   }) {
-    const { shift, shiftStart, shiftEnd, durationMinutes, activeBookings } = params;
+    const {
+      shift,
+      shiftStart,
+      shiftEnd,
+      durationMinutes,
+      activeBookings,
+      earliestStart,
+    } = params;
     const shiftBookings = activeBookings.filter((b) => {
       if (b.shift) return b.shift === shift;
       return shift === BookingShift.MORNING
@@ -101,16 +137,19 @@ export class BookingsService {
         ? null
         : Math.max(...shiftBookings.map((b) => b.endMinutes));
 
-    const startMinutes =
-      maxEnd === null
-        ? shiftStart
-        : Math.max(shiftStart, maxEnd + BookingsService.GAP_MINUTES);
+    const startMinutes = Math.max(
+      shiftStart,
+      earliestStart,
+      maxEnd === null ? shiftStart : maxEnd + BookingsService.GAP_MINUTES,
+    );
     const endMinutes = startMinutes + durationMinutes;
     const isAvailable =
       shiftStart < shiftEnd && durationMinutes > 0 && endMinutes <= shiftEnd;
 
     let disabledReason: string | null = null;
-    if (!isAvailable) {
+    if (earliestStart >= shiftEnd) {
+      disabledReason = 'Ca đã qua giờ nhận lịch';
+    } else if (!isAvailable) {
       disabledReason = `Ca này không còn đủ ${durationMinutes} phút trống trước ${this.formatHhMm(shiftEnd)}`;
     }
 
@@ -133,7 +172,7 @@ export class BookingsService {
    * Core Shift Auto-Scheduling Engine:
    * - Ca sáng: từ giờ mở cửa quán -> 12:00.
    * - Ca chiều: từ 13:30 -> giờ đóng cửa quán.
-   * - Khách đầu tiên của ca bắt đầu ngay đầu ca; khách tiếp theo tự động xếp sau khách trước + 5 phút.
+   * - Xếp sau lịch trước 5 phút và cách thời điểm đặt ít nhất 30 phút.
    */
   async getAvailableSlots(params: {
     shopId: string;
@@ -158,6 +197,7 @@ export class BookingsService {
 
     const morningStart = Math.min(openMin, BookingsService.MORNING_END);
     const afternoonEnd = Math.max(closeMin, BookingsService.AFTERNOON_START);
+    const earliestStart = this.earliestBookableStart(params.date);
 
     const morning = this.computeShiftAllocation({
       shift: BookingShift.MORNING,
@@ -165,6 +205,7 @@ export class BookingsService {
       shiftEnd: BookingsService.MORNING_END,
       durationMinutes: duration,
       activeBookings,
+      earliestStart,
     });
 
     const afternoon = this.computeShiftAllocation({
@@ -173,6 +214,7 @@ export class BookingsService {
       shiftEnd: afternoonEnd,
       durationMinutes: duration,
       activeBookings,
+      earliestStart,
     });
 
     return {
@@ -260,6 +302,7 @@ export class BookingsService {
       shiftEnd,
       durationMinutes: totalDurationMinutes,
       activeBookings: existing,
+      earliestStart: this.earliestBookableStart(dto.bookingDate),
     });
 
     if (!allocation.isAvailable) {
@@ -326,7 +369,10 @@ export class BookingsService {
    * Cho phép khách hàng Hủy lịch khi lịch chưa COMPLETED.
    */
   async cancelBooking(bookingId: string, customerId: string) {
-    const bk = await this.bookingRepo.findOne({ where: { id: bookingId } });
+    const bk = await this.bookingRepo.findOne({
+      where: { id: bookingId },
+      relations: ['barber', 'shop', 'customer'],
+    });
     if (!bk) throw new NotFoundException('Không tìm thấy lịch đặt');
     if (bk.customerId !== customerId) {
       throw new ForbiddenException('Bạn không có quyền hủy lịch này');
@@ -334,8 +380,52 @@ export class BookingsService {
     if (bk.status === BookingStatus.COMPLETED) {
       throw new BadRequestException('Lịch đã hoàn tất không thể hủy');
     }
-    bk.status = BookingStatus.CANCELLED;
-    return this.bookingRepo.save(bk);
+    if (bk.status === BookingStatus.CANCELLED) return bk;
+
+    const cancelled = await this.bookingRepo.manager.transaction(async (manager) => {
+      const bookings = manager.getRepository(BookingEntity);
+      const result = await bookings.update(
+        { id: bookingId, customerId, status: bk.status },
+        { status: BookingStatus.CANCELLED },
+      );
+      if (!result.affected) {
+        const current = await bookings.findOne({
+          where: { id: bookingId },
+          relations: ['barber', 'shop', 'customer'],
+        });
+        if (current?.status === BookingStatus.CANCELLED) {
+          return { booking: current, notification: null };
+        }
+        throw new ConflictException('Trạng thái lịch vừa thay đổi. Vui lòng tải lại.');
+      }
+
+      const notifications = manager.getRepository(NotificationEntity);
+      const notification = await notifications.save(
+        notifications.create({
+          recipientId: bk.barber.userId,
+          title: `Khách đã hủy lịch (${this.formatHhMm(bk.startMinutes)} - ${this.formatHhMm(bk.endMinutes)})`,
+          body: `${bk.customer.fullName} đã hủy lịch ngày ${bk.bookingDate} tại ${bk.shop.name}.`,
+          type: NotificationType.BOOKING,
+          metadata: {
+            bookingId: bk.id,
+            bookingDate: bk.bookingDate,
+            shopId: bk.shopId,
+            barberId: bk.barberId,
+            bookingStatus: BookingStatus.CANCELLED,
+          },
+        }),
+      );
+      return {
+        booking: { ...bk, status: BookingStatus.CANCELLED },
+        notification,
+      };
+    });
+    if (cancelled.notification) {
+      await this.notificationsService.pushSavedNotification(
+        cancelled.notification,
+      );
+    }
+    return cancelled.booking;
   }
 
   async rateBarberBooking(
