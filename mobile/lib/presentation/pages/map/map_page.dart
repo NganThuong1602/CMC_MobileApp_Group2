@@ -244,10 +244,10 @@ class _MapPageState extends State<MapPage> {
                                       spacing: 6,
                                       runSpacing: 6,
                                       children: [
-                                        if (state.minRatingFilter != null)
+                                        if (state.maxRatingFilter != null)
                                           _buildMapFilterBadge(
                                             context,
-                                            'Từ ${state.minRatingFilter!.toStringAsFixed(1)} ⭐',
+                                            'Đến ${state.maxRatingFilter!.toStringAsFixed(0)} ⭐',
                                           ),
                                         if (state.maxDistanceKmFilter != null)
                                           _buildMapFilterBadge(

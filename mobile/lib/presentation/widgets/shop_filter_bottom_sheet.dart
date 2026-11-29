@@ -4,19 +4,19 @@ import '../../core/theme/app_theme.dart';
 import '../blocs/shop_discovery/shop_discovery_cubit.dart';
 
 /// Bottom Sheet bộ lọc dùng chung cho cả Trang chủ và Bản đồ:
-/// - Lọc theo mức đánh giá sao (Tất cả, Từ 4.0⭐, 4.5⭐, 4.8⭐, 4.9⭐)
+/// - Lọc theo điểm đánh giá tối đa từ 1 đến 5 sao, hoặc chọn Tất cả.
 /// - Lọc theo khoảng cách bằng thanh trượt từ 1km -> 20km (lọc các quán từ 0 km đến mức thanh trượt đang chọn)
 /// - Cuối bảng có 2 nút hành động rõ ràng: "Xoá lọc" và "Tìm kiếm"
 /// Toàn bộ màu sắc & kiểu chữ kế thừa tự động từ [AppTheme].
 class ShopFilterBottomSheet extends StatefulWidget {
-  final double? initialMinRating;
+  final double? initialMaxRating;
   final double? initialMaxDistanceKm;
-  final ValueChanged<({double? minRating, double? maxDistanceKm})> onApply;
+  final ValueChanged<({double? maxRating, double? maxDistanceKm})> onApply;
   final VoidCallback onClear;
 
   const ShopFilterBottomSheet({
     super.key,
-    required this.initialMinRating,
+    required this.initialMaxRating,
     required this.initialMaxDistanceKm,
     required this.onApply,
     required this.onClear,
@@ -37,11 +37,11 @@ class ShopFilterBottomSheet extends StatefulWidget {
         borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
       ),
       builder: (ctx) => ShopFilterBottomSheet(
-        initialMinRating: current.minRatingFilter,
+        initialMaxRating: current.maxRatingFilter,
         initialMaxDistanceKm: current.maxDistanceKmFilter,
         onApply: (result) {
           cubit.applyFilters(
-            minRating: result.minRating,
+            maxRating: result.maxRating,
             maxDistanceKm: result.maxDistanceKm,
             userId: userId,
           );
@@ -63,16 +63,17 @@ class _ShopFilterBottomSheetState extends State<ShopFilterBottomSheet> {
 
   static const List<(String, double?)> _ratingOptions = [
     ('Tất cả', null),
-    ('Từ 4.0 ⭐', 4.0),
-    ('Từ 4.5 ⭐', 4.5),
-    ('Từ 4.8 ⭐', 4.8),
-    ('Từ 4.9 ⭐', 4.9),
+    ('Đến 1 ⭐', 1.0),
+    ('Đến 2 ⭐', 2.0),
+    ('Đến 3 ⭐', 3.0),
+    ('Đến 4 ⭐', 4.0),
+    ('Đến 5 ⭐', 5.0),
   ];
 
   @override
   void initState() {
     super.initState();
-    _selectedRating = widget.initialMinRating;
+    _selectedRating = widget.initialMaxRating;
     _sliderDistanceKm =
         (widget.initialMaxDistanceKm ?? 20.0).clamp(1.0, 20.0);
   }
@@ -247,7 +248,7 @@ class _ShopFilterBottomSheetState extends State<ShopFilterBottomSheet> {
                     child: ElevatedButton.icon(
                       onPressed: () {
                         widget.onApply((
-                          minRating: _selectedRating,
+                          maxRating: _selectedRating,
                           maxDistanceKm: _sliderDistanceKm.roundToDouble(),
                         ));
                         Navigator.pop(context);

@@ -14,7 +14,7 @@ class ShopDiscoveryState extends Equatable {
   final List<ShopEntity> nearbyShops;
   final List<ShopEntity> highlightedShops;
   final String searchQuery;
-  final double? minRatingFilter;
+  final double? maxRatingFilter;
   final double? maxDistanceKmFilter;
   final int unreadNotificationCount;
   final bool locationPermissionAsked;
@@ -33,7 +33,7 @@ class ShopDiscoveryState extends Equatable {
     this.nearbyShops = const [],
     this.highlightedShops = const [],
     this.searchQuery = '',
-    this.minRatingFilter,
+    this.maxRatingFilter,
     this.maxDistanceKmFilter,
     this.unreadNotificationCount = 0,
     this.locationPermissionAsked = false,
@@ -50,7 +50,7 @@ class ShopDiscoveryState extends Equatable {
   /// Bộ lọc trong Bottom Sheet (Đánh giá & Khoảng cách).
   /// "Nổi bật" là tab chọn nhanh riêng ở Trang chủ nên KHÔNG tính là bộ lọc.
   bool get hasActiveFilter =>
-      minRatingFilter != null || maxDistanceKmFilter != null;
+      maxRatingFilter != null || maxDistanceKmFilter != null;
 
   /// Chỉ hiển thị chấm xanh vị trí khi đã có toạ độ GPS thật và định vị đang bật.
   bool get showUserLocationDot => locationGranted && hasRealDeviceGps;
@@ -61,7 +61,7 @@ class ShopDiscoveryState extends Equatable {
     List<ShopEntity>? nearbyShops,
     List<ShopEntity>? highlightedShops,
     String? searchQuery,
-    double? minRatingFilter,
+    double? maxRatingFilter,
     bool clearRatingFilter = false,
     double? maxDistanceKmFilter,
     bool clearDistanceFilter = false,
@@ -83,9 +83,9 @@ class ShopDiscoveryState extends Equatable {
       nearbyShops: nearbyShops ?? this.nearbyShops,
       highlightedShops: highlightedShops ?? this.highlightedShops,
       searchQuery: searchQuery ?? this.searchQuery,
-      minRatingFilter: clearRatingFilter
+      maxRatingFilter: clearRatingFilter
           ? null
-          : (minRatingFilter ?? this.minRatingFilter),
+          : (maxRatingFilter ?? this.maxRatingFilter),
       maxDistanceKmFilter: clearDistanceFilter
           ? null
           : (maxDistanceKmFilter ?? this.maxDistanceKmFilter),
@@ -112,7 +112,7 @@ class ShopDiscoveryState extends Equatable {
         nearbyShops,
         highlightedShops,
         searchQuery,
-        minRatingFilter,
+        maxRatingFilter,
         maxDistanceKmFilter,
         unreadNotificationCount,
         locationPermissionAsked,
@@ -276,7 +276,7 @@ class ShopDiscoveryCubit extends Cubit<ShopDiscoveryState> {
     required double lat,
     required double lng,
     required bool onlyHighlighted,
-    required double? minRating,
+    required double? maxRating,
     required double? maxDistance,
     required String searchQuery,
   }) {
@@ -301,8 +301,8 @@ class ShopDiscoveryCubit extends Cubit<ShopDiscoveryState> {
           if (onlyHighlighted && !shop.isHighlightedAt(now)) {
             return false;
           }
-          if (minRating != null &&
-              (shop.reviewCount <= 0 || shop.rating < minRating)) {
+          if (maxRating != null &&
+              (!shop.hasRating || shop.rating > maxRating)) {
             return false;
           }
           if (maxDistance != null &&
@@ -347,7 +347,7 @@ class ShopDiscoveryCubit extends Cubit<ShopDiscoveryState> {
       lat: state.userLat,
       lng: state.userLng,
       onlyHighlighted: state.onlyHighlightedFilter,
-      minRating: state.minRatingFilter,
+      maxRating: state.maxRatingFilter,
       maxDistance: state.maxDistanceKmFilter,
       searchQuery: state.searchQuery,
     );
@@ -414,7 +414,7 @@ class ShopDiscoveryCubit extends Cubit<ShopDiscoveryState> {
       lat: state.userLat,
       lng: state.userLng,
       onlyHighlighted: state.onlyHighlightedFilter,
-      minRating: state.minRatingFilter,
+      maxRating: state.maxRatingFilter,
       maxDistance: state.maxDistanceKmFilter,
       searchQuery: query,
     );
@@ -426,19 +426,19 @@ class ShopDiscoveryCubit extends Cubit<ShopDiscoveryState> {
     );
   }
 
-  Future<void> setMinRatingFilter(double? rating) async {
+  Future<void> setMaxRatingFilter(double? rating) async {
     final instant = _filterAndSortShops(
       state.allNearbyShops,
       lat: state.userLat,
       lng: state.userLng,
       onlyHighlighted: state.onlyHighlightedFilter,
-      minRating: rating,
+      maxRating: rating,
       maxDistance: state.maxDistanceKmFilter,
       searchQuery: state.searchQuery,
     );
     emit(
       state.copyWith(
-        minRatingFilter: rating,
+        maxRatingFilter: rating,
         clearRatingFilter: rating == null,
         nearbyShops: instant,
       ),
@@ -452,7 +452,7 @@ class ShopDiscoveryCubit extends Cubit<ShopDiscoveryState> {
       lat: state.userLat,
       lng: state.userLng,
       onlyHighlighted: nextHighlighted,
-      minRating: state.minRatingFilter,
+      maxRating: state.maxRatingFilter,
       maxDistance: state.maxDistanceKmFilter,
       searchQuery: state.searchQuery,
     );
@@ -469,7 +469,7 @@ class ShopDiscoveryCubit extends Cubit<ShopDiscoveryState> {
 
   /// Áp dụng đồng thời bộ lọc Nổi bật, Đánh giá sao & Khoảng cách (0 -> maxDistanceKm) khi bấm "Tìm kiếm".
   Future<void> applyFilters({
-    required double? minRating,
+    required double? maxRating,
     required double? maxDistanceKm,
     bool? onlyHighlighted,
     String? userId,
@@ -480,15 +480,15 @@ class ShopDiscoveryCubit extends Cubit<ShopDiscoveryState> {
       lat: state.userLat,
       lng: state.userLng,
       onlyHighlighted: nextHighlighted,
-      minRating: minRating,
+      maxRating: maxRating,
       maxDistance: maxDistanceKm,
       searchQuery: state.searchQuery,
     );
     emit(
       state.copyWith(
         onlyHighlightedFilter: nextHighlighted,
-        minRatingFilter: minRating,
-        clearRatingFilter: minRating == null,
+        maxRatingFilter: maxRating,
+        clearRatingFilter: maxRating == null,
         maxDistanceKmFilter: maxDistanceKm,
         clearDistanceFilter: maxDistanceKm == null,
         nearbyShops: instant,
@@ -507,7 +507,7 @@ class ShopDiscoveryCubit extends Cubit<ShopDiscoveryState> {
       lat: state.userLat,
       lng: state.userLng,
       onlyHighlighted: state.onlyHighlightedFilter,
-      minRating: null,
+      maxRating: null,
       maxDistance: null,
       searchQuery: state.searchQuery,
     );
@@ -527,7 +527,7 @@ class ShopDiscoveryCubit extends Cubit<ShopDiscoveryState> {
       lat: state.userLat,
       lng: state.userLng,
       onlyHighlighted: false,
-      minRating: null,
+      maxRating: null,
       maxDistance: null,
       searchQuery: '',
     );

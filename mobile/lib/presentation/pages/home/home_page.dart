@@ -314,10 +314,10 @@ class _HomePageState extends State<HomePage> {
                       runSpacing: 6,
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        if (state.minRatingFilter != null)
+                        if (state.maxRatingFilter != null)
                           _buildActiveFilterPill(
                             context,
-                            'Từ ${state.minRatingFilter!.toStringAsFixed(1)} ⭐',
+                            'Đến ${state.maxRatingFilter!.toStringAsFixed(0)} ⭐',
                           ),
                         if (state.maxDistanceKmFilter != null)
                           _buildActiveFilterPill(
