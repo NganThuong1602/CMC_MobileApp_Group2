@@ -9,6 +9,7 @@ import {
   Logger,
   Module,
   Param,
+  ParseUUIDPipe,
   Patch,
   Post,
   UseGuards,
@@ -267,10 +268,16 @@ export class NotificationsService {
   }
 
   async getMyNotifications(userId: string) {
-    const items = await this.notiRepo.find({
-      where: { recipientId: userId },
-      order: { createdAt: 'DESC' },
-    });
+    const items = await this.notiRepo
+      .createQueryBuilder('notification')
+      .where({ recipientId: userId })
+      .andWhere(
+        `NOT (notification.type = :chatType AND
+          COALESCE(notification.metadata @> '{"readInChat": true}', false))`,
+        { chatType: NotificationType.CHAT_MESSAGE },
+      )
+      .orderBy('notification.createdAt', 'DESC')
+      .getMany();
     const unreadCount = items.filter((i) => !i.isRead).length;
     return { unreadCount, items };
   }
@@ -288,6 +295,30 @@ export class NotificationsService {
       { id: notifId, recipientId: userId },
       { isRead: true },
     );
+    return { success: true };
+  }
+
+  async markChatRead(userId: string, roomId: string, notificationId?: string) {
+    const update = this.notiRepo
+      .createQueryBuilder()
+      .update()
+      .where({ recipientId: userId, type: NotificationType.CHAT_MESSAGE })
+      .andWhere("metadata ->> 'roomId' = :roomId", { roomId });
+
+    if (notificationId) {
+      await update
+        .andWhere({ id: notificationId })
+        .set({
+          isRead: true,
+          metadata: () => `metadata || '{"readInChat": true}'::jsonb`,
+        })
+        .execute();
+    } else {
+      await update
+        .andWhere({ isRead: false })
+        .set({ isRead: true })
+        .execute();
+    }
     return { success: true };
   }
 }
@@ -313,6 +344,16 @@ export class NotificationsController {
     @Param('id') id: string,
   ) {
     return this.service.markOneRead(user.id, id);
+  }
+
+  @Patch('chat/:roomId/read')
+  markChatRead(
+    @CurrentUser() user: { id: string },
+    @Param('roomId') roomId: string,
+    @Body('notificationId', new ParseUUIDPipe({ optional: true }))
+    notificationId?: string,
+  ) {
+    return this.service.markChatRead(user.id, roomId, notificationId);
   }
 
   @Post('fcm-token')

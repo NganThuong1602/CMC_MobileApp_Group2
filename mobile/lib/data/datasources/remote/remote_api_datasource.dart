@@ -768,6 +768,16 @@ class RemoteApiDataSource {
     await apiClient.dio.patch('/notifications/$notificationId/read');
   }
 
+  Future<void> markChatNotificationsRead(
+    String roomId, {
+    String? notificationId,
+  }) async {
+    await apiClient.dio.patch(
+      '/notifications/chat/${Uri.encodeComponent(roomId)}/read',
+      data: notificationId == null ? null : {'notificationId': notificationId},
+    );
+  }
+
   Future<void> markAllNotificationsRead() async {
     await apiClient.dio.patch('/notifications/read-all');
   }

@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/di/injection_container.dart';
 import '../../core/services/analytics_service.dart';
@@ -34,7 +34,12 @@ class GoRouterRefreshStream extends ChangeNotifier {
 class AppRouter {
   AppRouter._();
 
-  static GoRouter createRouter(AuthCubit authCubit) {
+  static const chatRoutePath = 'chat/:roomId';
+
+  static GoRouter createRouter(
+    AuthCubit authCubit, {
+    required NavigatorObserver chatRouteObserver,
+  }) {
     final analytics =
         sl.isRegistered<AnalyticsService>() ? sl<AnalyticsService>() : null;
     return GoRouter(
@@ -42,6 +47,7 @@ class AppRouter {
       refreshListenable: GoRouterRefreshStream(authCubit.stream),
       observers: <NavigatorObserver>[
         if (analytics != null) analytics.routeObserver,
+        chatRouteObserver,
       ],
       redirect: (context, state) {
         final loggedIn = authCubit.state.isAuthenticated;
@@ -145,10 +151,16 @@ class AppRouter {
               },
             ),
             GoRoute(
-              path: 'chat/:roomId',
-              builder: (context, state) {
+              path: chatRoutePath,
+              pageBuilder: (context, state) {
                 final roomId = state.pathParameters['roomId'] ?? '';
-                return GroupChatPage(roomId: roomId);
+                return MaterialPage<void>(
+                  key: state.pageKey,
+                  name: chatRoutePath,
+                  arguments: roomId,
+                  restorationId: state.pageKey.value,
+                  child: GroupChatPage(roomId: roomId),
+                );
               },
             ),
           ],

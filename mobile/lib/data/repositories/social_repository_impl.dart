@@ -14,8 +14,9 @@ class SocialRepositoryImpl implements SocialRepository {
   final InMemoryDatabase db;
   final RemoteApiDataSource remote;
   final SocketService socketService;
+  final _pendingChatReads = <Future<void>>{};
 
-  const SocialRepositoryImpl({
+  SocialRepositoryImpl({
     required this.db,
     required this.remote,
     required this.socketService,
@@ -705,6 +706,7 @@ class SocialRepositoryImpl implements SocialRepository {
               body: content.trim(),
               type: NotificationType.chatMessage,
               targetShopId: shop.id,
+              targetRoomId: roomId,
               createdAt: DateTime.now(),
             ),
           );
@@ -718,6 +720,7 @@ class SocialRepositoryImpl implements SocialRepository {
               body: content.trim(),
               type: NotificationType.chatMessage,
               targetShopId: shop.id,
+              targetRoomId: roomId,
               createdAt: DateTime.now(),
             ),
           );
@@ -738,6 +741,7 @@ class SocialRepositoryImpl implements SocialRepository {
   Future<Result<List<AppNotificationEntity>>> getUserNotifications(
     String userId,
   ) async {
+    await Future.wait(_pendingChatReads.toList());
     try {
       final remoteNotifs = await remote.getMyNotifications();
       return Result.success(remoteNotifs);
@@ -758,6 +762,42 @@ class SocialRepositoryImpl implements SocialRepository {
       db.notifications[idx] = db.notifications[idx].copyWith(isRead: true);
     }
     return Result.success(null);
+  }
+
+  @override
+  Future<void> markChatNotificationsRead({
+    required String userId,
+    required String roomId,
+    String? notificationId,
+  }) async {
+    bool matchesRoom(AppNotificationEntity notification) =>
+        notification.userId == userId &&
+        notification.type == NotificationType.chatMessage &&
+        notification.targetRoomId == roomId;
+
+    if (notificationId == null) {
+      for (var i = 0; i < db.notifications.length; i++) {
+        final notification = db.notifications[i];
+        if (matchesRoom(notification)) {
+          db.notifications[i] = notification.copyWith(isRead: true);
+        }
+      }
+    } else {
+      db.notifications.removeWhere(
+        (notification) =>
+            matchesRoom(notification) && notification.id == notificationId,
+      );
+    }
+
+    final update = remote
+        .markChatNotificationsRead(roomId, notificationId: notificationId)
+        .catchError((Object _) {});
+    _pendingChatReads.add(update);
+    try {
+      await update;
+    } finally {
+      _pendingChatReads.remove(update);
+    }
   }
 
   @override

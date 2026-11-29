@@ -22,11 +22,14 @@ class NotificationsPage extends StatefulWidget {
 class _NotificationsPageState extends State<NotificationsPage> {
   List<AppNotificationEntity> _items = [];
   bool _loading = true;
+  bool _isCurrent = false;
 
   @override
-  void initState() {
-    super.initState();
-    _load();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final isCurrent = ModalRoute.isCurrentOf(context) ?? true;
+    if (isCurrent && !_isCurrent) unawaited(_load());
+    _isCurrent = isCurrent;
   }
 
   Future<void> _load() async {
@@ -320,7 +323,6 @@ class _NotificationsPageState extends State<NotificationsPage> {
                             return;
                           } else if (roomId.isNotEmpty) {
                             await context.push('/chat/$roomId');
-                            if (mounted) _load();
                             return;
                           }
                         } else if (n.type == NotificationType.shopApproval) {

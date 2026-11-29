@@ -11,6 +11,7 @@ import 'core/network/socket_service.dart';
 import 'core/services/analytics_service.dart';
 import 'core/services/fcm_service.dart';
 import 'core/theme/app_theme.dart';
+import 'domain/repositories/social_repository.dart';
 import 'presentation/blocs/auth/auth_cubit.dart';
 import 'presentation/blocs/shop_discovery/shop_discovery_cubit.dart';
 import 'presentation/routes/app_router.dart';
@@ -26,12 +27,15 @@ class _BarberSmartAppState extends State<BarberSmartApp> {
   late final AuthCubit _authCubit;
   late final ShopDiscoveryCubit _shopDiscoveryCubit;
   late final GoRouter _router;
+  late final AppLifecycleListener _appLifecycleListener;
   final _scaffoldMessengerKey = GlobalKey<ScaffoldMessengerState>();
   StreamSubscription<RemoteMessage>? _fcmForegroundSub;
   StreamSubscription<RemoteMessage>? _fcmTapSub;
   StreamSubscription<Map<String, dynamic>>? _roleUpdatedSub;
   StreamSubscription<Map<String, dynamic>>? _socketNotifSub;
-  final Set<String> _displayedForegroundNotifIds = <String>{};
+  final Set<String> _handledForegroundNotificationIds = <String>{};
+  String? _visibleChatRoomId;
+  String? _topBannerChatRoomId;
   OverlayEntry? _currentTopBannerEntry;
   Timer? _topBannerDismissTimer;
 
@@ -40,7 +44,16 @@ class _BarberSmartAppState extends State<BarberSmartApp> {
     super.initState();
     _authCubit = sl<AuthCubit>();
     _shopDiscoveryCubit = sl<ShopDiscoveryCubit>();
-    _router = AppRouter.createRouter(_authCubit);
+    _router = AppRouter.createRouter(
+      _authCubit,
+      chatRouteObserver: _ChatRouteObserver(_onChatRoomChanged),
+    );
+    _appLifecycleListener = AppLifecycleListener(
+      onResume: () {
+        final roomId = _visibleChatRoomId;
+        if (roomId != null) unawaited(_markChatRead(roomId));
+      },
+    );
     _bindFcmListeners();
     _bindRoleUpgradeListener();
   }
@@ -61,48 +74,14 @@ class _BarberSmartAppState extends State<BarberSmartApp> {
     });
 
     _socketNotifSub = socket.onNewNotification.listen((payload) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        final currentUserId = _authCubit.state.user?.id;
-        if (currentUserId != null && currentUserId.isNotEmpty) {
-          unawaited(_shopDiscoveryCubit.loadAll(userId: currentUserId));
-        }
-        final notifId = (payload['id'] ?? '').toString().trim();
-        if (notifId.isNotEmpty && !_displayedForegroundNotifIds.add(notifId)) {
-          return;
-        }
-        final title = (payload['title'] ?? '').toString().trim();
-        final body = (payload['body'] ?? '').toString().trim();
-        final type = (payload['type'] ?? 'SYSTEM').toString();
-        final metadata = payload['metadata'] is Map
-            ? Map<String, dynamic>.from(payload['metadata'] as Map)
-            : <String, dynamic>{};
-        final roomId =
-            (metadata['roomId'] ?? payload['roomId'] ?? '').toString().trim();
-        final bookingId = (metadata['bookingId'] ?? payload['bookingId'] ?? '')
-            .toString()
-            .trim();
-        final bookingDate =
-            (metadata['bookingDate'] ?? payload['bookingDate'] ?? '')
-                .toString()
-                .trim();
-        final postId =
-            (metadata['postId'] ?? payload['postId'] ?? '').toString().trim();
-        final postAuthorId =
-            (metadata['postAuthorId'] ?? payload['postAuthorId'] ?? '')
-                .toString()
-                .trim();
-        _showInAppNotificationBanner(
-          title: title,
-          body: body,
-          type: type,
-          roomId: roomId,
-          bookingId: bookingId,
-          bookingDate: bookingDate,
-          postId: postId,
-          postAuthorId: postAuthorId,
-        );
-      });
+      final metadata = payload['metadata'] is Map
+          ? Map<String, dynamic>.from(payload['metadata'] as Map)
+          : <String, dynamic>{};
+      _handleForegroundNotification(
+        title: (payload['title'] ?? '').toString().trim(),
+        body: (payload['body'] ?? '').toString().trim(),
+        data: {...payload, ...metadata, 'notificationId': payload['id']},
+      );
     });
   }
 
@@ -119,15 +98,11 @@ class _BarberSmartAppState extends State<BarberSmartApp> {
           ),
         );
       }
-      final currentUserId = _authCubit.state.user?.id;
-      if (currentUserId != null && currentUserId.isNotEmpty) {
-        unawaited(_shopDiscoveryCubit.loadAll(userId: currentUserId));
-      }
-      final notifId = (message.data['notificationId'] ?? '').toString().trim();
-      if (notifId.isNotEmpty && !_displayedForegroundNotifIds.add(notifId)) {
-        return;
-      }
-      _showForegroundBanner(message);
+      _handleForegroundNotification(
+        title: message.notification?.title?.trim() ?? '',
+        body: message.notification?.body?.trim() ?? '',
+        data: message.data,
+      );
     });
     _fcmTapSub = fcm.onNotificationTap.listen(
       (message) => _handleNotificationNavigation(
@@ -213,34 +188,79 @@ class _BarberSmartAppState extends State<BarberSmartApp> {
     _openNotificationsPage();
   }
 
-  void _showForegroundBanner(RemoteMessage message) {
-    final title = message.notification?.title?.trim() ?? '';
-    final body = message.notification?.body?.trim() ?? '';
-    final type = (message.data['type'] ?? 'SYSTEM').toString();
-    final roomId = (message.data['roomId'] ?? '').toString().trim();
-    final bookingId = (message.data['bookingId'] ?? '').toString().trim();
-    final bookingDate = (message.data['bookingDate'] ?? '').toString().trim();
-    final postId = (message.data['postId'] ?? '').toString().trim();
-    final postAuthorId = (message.data['postAuthorId'] ?? '').toString().trim();
+  void _onChatRoomChanged(String? roomId) {
+    if (_visibleChatRoomId == roomId) return;
+    _visibleChatRoomId = roomId;
+    if (roomId == null) return;
+    if (_topBannerChatRoomId == roomId) _dismissTopBanner();
+    if (_isViewingChat(roomId)) unawaited(_markChatRead(roomId));
+  }
+
+  bool _isViewingChat(String roomId) {
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    return roomId.isNotEmpty &&
+        roomId == _visibleChatRoomId &&
+        (lifecycle == AppLifecycleState.resumed ||
+            lifecycle == AppLifecycleState.inactive);
+  }
+
+  Future<void> _markChatRead(String roomId, {String? notificationId}) async {
+    final userId = _authCubit.state.user?.id;
+    if (userId == null) return;
+    await sl<SocialRepository>().markChatNotificationsRead(
+      userId: userId,
+      roomId: roomId,
+      notificationId: notificationId,
+    );
+    if (notificationId == null &&
+        mounted &&
+        _authCubit.state.user?.id == userId) {
+      await _shopDiscoveryCubit.loadAll(userId: userId);
+    }
+  }
+
+  void _handleForegroundNotification({
+    required String title,
+    required String body,
+    required Map<String, dynamic> data,
+  }) {
+    final userId = _authCubit.state.user?.id;
+    if (!mounted || userId == null) return;
+    String field(String key) => (data[key] ?? '').toString().trim();
+
+    final notificationId = field('notificationId');
+    final type = field('type').toUpperCase();
+    final roomId = field('roomId');
+    if (notificationId.isNotEmpty &&
+        !_handledForegroundNotificationIds.add(notificationId)) {
+      return;
+    }
+    if (type == 'CHAT_MESSAGE' && _isViewingChat(roomId)) {
+      unawaited(_markChatRead(
+        roomId,
+        notificationId: notificationId.isEmpty ? null : notificationId,
+      ));
+      return;
+    }
+    unawaited(_shopDiscoveryCubit.loadAll(userId: userId));
     _showInAppNotificationBanner(
       title: title,
       body: body,
       type: type,
       roomId: roomId,
-      bookingId: bookingId,
-      bookingDate: bookingDate,
-      postId: postId,
-      postAuthorId: postAuthorId,
+      bookingId: field('bookingId'),
+      bookingDate: field('bookingDate'),
+      postId: field('postId'),
+      postAuthorId: field('postAuthorId'),
     );
   }
 
   void _dismissTopBanner() {
     _topBannerDismissTimer?.cancel();
     _topBannerDismissTimer = null;
-    if (_currentTopBannerEntry != null && _currentTopBannerEntry!.mounted) {
-      _currentTopBannerEntry!.remove();
-    }
+    _currentTopBannerEntry?.remove();
     _currentTopBannerEntry = null;
+    _topBannerChatRoomId = null;
   }
 
   void _handleBannerTap({
@@ -300,8 +320,8 @@ class _BarberSmartAppState extends State<BarberSmartApp> {
   void _showInAppNotificationBanner({
     required String title,
     required String body,
-    String? type,
-    String? roomId,
+    required String type,
+    required String roomId,
     String? bookingId,
     String? bookingDate,
     String? postId,
@@ -311,16 +331,7 @@ class _BarberSmartAppState extends State<BarberSmartApp> {
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      final currentPath =
-          _router.routeInformationProvider.value.uri.pathSegments;
-      if ((type ?? '').trim().toUpperCase() == 'CHAT_MESSAGE' &&
-          roomId != null &&
-          roomId.isNotEmpty &&
-          currentPath.length == 2 &&
-          currentPath[0] == 'chat' &&
-          currentPath[1] == roomId) {
-        return;
-      }
+      if (type == 'CHAT_MESSAGE' && _isViewingChat(roomId)) return;
       _dismissTopBanner();
 
       final navState = _router.routerDelegate.navigatorKey.currentState;
@@ -331,7 +342,7 @@ class _BarberSmartAppState extends State<BarberSmartApp> {
       final cs = ctx.colorScheme;
       final ts = ctx.appTextStyles;
 
-      final isChat = (type ?? '').toUpperCase() == 'CHAT_MESSAGE' ||
+      final isChat = type == 'CHAT_MESSAGE' ||
           title.toLowerCase().contains('tin nhắn') ||
           title.toLowerCase().contains('phản hồi từ quán');
 
@@ -471,16 +482,19 @@ class _BarberSmartAppState extends State<BarberSmartApp> {
       );
 
       _currentTopBannerEntry = entry;
+      _topBannerChatRoomId = type == 'CHAT_MESSAGE' ? roomId : null;
       overlayState.insert(entry);
 
       _topBannerDismissTimer = Timer(const Duration(seconds: 4), () {
         _dismissTopBanner();
       });
     });
+    WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   @override
   void dispose() {
+    _appLifecycleListener.dispose();
     _dismissTopBanner();
     _fcmForegroundSub?.cancel();
     _fcmTapSub?.cancel();
@@ -517,6 +531,22 @@ class _BarberSmartAppState extends State<BarberSmartApp> {
           return child;
         },
       ),
+    );
+  }
+}
+
+class _ChatRouteObserver extends NavigatorObserver {
+  _ChatRouteObserver(this.onChatRoomChanged);
+
+  final ValueChanged<String?> onChatRoomChanged;
+
+  @override
+  void didChangeTop(Route<dynamic> topRoute, Route<dynamic>? previousTopRoute) {
+    final settings = topRoute.settings;
+    onChatRoomChanged(
+      settings.name == AppRouter.chatRoutePath
+          ? settings.arguments as String
+          : null,
     );
   }
 }

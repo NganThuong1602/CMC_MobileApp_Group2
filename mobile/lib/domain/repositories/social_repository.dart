@@ -70,5 +70,11 @@ abstract class SocialRepository {
 
   Future<Result<void>> markNotificationRead(String notificationId);
 
+  Future<void> markChatNotificationsRead({
+    required String userId,
+    required String roomId,
+    String? notificationId,
+  });
+
   Future<Result<void>> markAllNotificationsRead(String userId);
 }

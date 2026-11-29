@@ -23,40 +23,81 @@ class GroupChatPage extends StatefulWidget {
 
 class _GroupChatPageState extends State<GroupChatPage> {
   final _msgCtrl = TextEditingController();
+  final _scrollController = ScrollController(keepScrollOffset: false);
   StreamSubscription<Map<String, dynamic>>? _socketSub;
   ChatRoomEntity? _room;
   String? _msgError;
+  int _loadRequest = 0;
 
   @override
   void initState() {
     super.initState();
     _loadRoom();
     sl<SocketService>().joinChatRoom(widget.roomId);
-    _socketSub = sl<SocketService>().onNewChatMessage.listen((_) {
-      _loadRoom();
+    _socketSub = sl<SocketService>().onNewChatMessage.listen((message) {
+      if (message['roomId']?.toString() == widget.roomId) {
+        _loadRoom();
+      }
     });
+  }
+
+  @override
+  void didUpdateWidget(covariant GroupChatPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.roomId != widget.roomId) {
+      _room = null;
+      sl<SocketService>().joinChatRoom(widget.roomId);
+      _loadRoom();
+    }
   }
 
   @override
   void dispose() {
     _socketSub?.cancel();
+    _scrollController.dispose();
     _msgCtrl.dispose();
     super.dispose();
   }
 
+  void _showRoom(ChatRoomEntity room) {
+    if (identical(room, _room)) return;
+    final latestMessage = room.messages.lastOrNull;
+    final hasNewMessage = latestMessage != null &&
+        latestMessage.id != _room?.messages.lastOrNull?.id;
+    setState(() => _room = room);
+
+    if (hasNewMessage) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || _room?.id != room.id || !_scrollController.hasClients) {
+          return;
+        }
+        final position = _scrollController.position;
+        if (position.pixels > position.minScrollExtent) {
+          unawaited(_scrollController.animateTo(
+            position.minScrollExtent,
+            duration: const Duration(milliseconds: 250),
+            curve: Curves.easeOut,
+          ));
+        }
+      });
+    }
+  }
+
   Future<void> _loadRoom() async {
+    final roomId = widget.roomId;
+    final request = ++_loadRequest;
     final db = sl<InMemoryDatabase>();
-    final idx = db.chatRooms.indexWhere((r) => r.id == widget.roomId);
-    if (idx != -1 && mounted) {
-      setState(() => _room = db.chatRooms[idx]);
+    final idx = db.chatRooms.indexWhere((r) => r.id == roomId);
+    if (idx != -1) {
+      _showRoom(db.chatRooms[idx]);
     }
     try {
-      final msgMaps =
-          await sl<RemoteApiDataSource>().getRoomMessages(widget.roomId);
+      final msgMaps = await sl<RemoteApiDataSource>().getRoomMessages(roomId);
+      if (!mounted || request != _loadRequest) return;
       final msgs = msgMaps.map((m) {
         return ChatMessageEntity(
           id: (m['id'] ?? '').toString(),
-          roomId: widget.roomId,
+          roomId: roomId,
           senderId: (m['senderId'] ?? '').toString(),
           senderName: (m['senderName'] ?? 'Thành viên').toString(),
           senderRole: UserRole.fromApi(m['senderRole']?.toString()),
@@ -66,7 +107,7 @@ class _GroupChatPageState extends State<GroupChatPage> {
                   DateTime.now(),
         );
       }).toList();
-      final currentIdx = db.chatRooms.indexWhere((r) => r.id == widget.roomId);
+      final currentIdx = db.chatRooms.indexWhere((r) => r.id == roomId);
       final updatedRoom = currentIdx != -1
           ? ChatRoomEntity(
               id: db.chatRooms[currentIdx].id,
@@ -77,7 +118,7 @@ class _GroupChatPageState extends State<GroupChatPage> {
               messages: msgs,
             )
           : ChatRoomEntity(
-              id: widget.roomId,
+              id: roomId,
               shopId: '',
               shopName: 'Tư vấn khách hàng',
               customerId: '',
@@ -89,9 +130,7 @@ class _GroupChatPageState extends State<GroupChatPage> {
       } else {
         db.chatRooms.add(updatedRoom);
       }
-      if (mounted) {
-        setState(() => _room = updatedRoom);
-      }
+      _showRoom(updatedRoom);
     } catch (_) {}
   }
 
@@ -104,13 +143,14 @@ class _GroupChatPageState extends State<GroupChatPage> {
     }
     setState(() => _msgError = null);
     final text = _msgCtrl.text.trim();
+    final roomId = widget.roomId;
     _msgCtrl.clear();
     await sl<SocialRepository>().sendChatMessage(
-      roomId: widget.roomId,
+      roomId: roomId,
       senderId: user.id,
       content: text,
     );
-    _loadRoom();
+    if (mounted && widget.roomId == roomId) _loadRoom();
   }
 
   @override
@@ -119,6 +159,7 @@ class _GroupChatPageState extends State<GroupChatPage> {
     final tt = context.appTextStyles;
     final appColors = context.appColors;
     final currentUser = context.watch<AuthCubit>().state.user;
+    final messages = _room?.messages;
 
     return Scaffold(
       appBar: AppBar(
@@ -133,24 +174,15 @@ class _GroupChatPageState extends State<GroupChatPage> {
             }
           },
         ),
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              _room?.shopName ?? 'Chat với quán',
-              style: tt.sectionTitle,
-            ),
-            Text(
-              'Trò chuyện trực tiếp với Chủ quán (Quản lý)',
-              style: tt.badgePrimary,
-            ),
-          ],
+        title: Text(
+          _room?.shopName ?? 'Chat với quán',
+          style: tt.sectionTitle,
         ),
       ),
       body: Column(
         children: [
           Expanded(
-            child: _room == null
+            child: messages == null
                 ? Center(
                     child: Text(
                       'Không tìm thấy phòng chat',
@@ -158,11 +190,14 @@ class _GroupChatPageState extends State<GroupChatPage> {
                     ),
                   )
                 : ListView.separated(
+                    key: ValueKey(widget.roomId),
+                    controller: _scrollController,
+                    reverse: true,
                     padding: const EdgeInsets.all(16),
-                    itemCount: _room!.messages.length,
+                    itemCount: messages.length,
                     separatorBuilder: (_, __) => const SizedBox(height: 10),
                     itemBuilder: (ctx, i) {
-                      final m = _room!.messages[i];
+                      final m = messages[messages.length - 1 - i];
                       final isMe = m.senderId == currentUser?.id;
                       return Align(
                         alignment:
